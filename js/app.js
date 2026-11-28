@@ -1,5 +1,5 @@
-/* 서리풀 북측 RFI / FCR / 도면배포 PMIS — 프론트엔드 v2.1 (Vanilla JS + Supabase) */
-window.PMIS_VERSION = '2.1';
+/* 서리풀 북측 RFI / FCR / 도면배포 PMIS — 프론트엔드 v2.2 (Vanilla JS + Supabase) */
+window.PMIS_VERSION = '2.2';
 'use strict';
 (() => {
   const CFG = window.PMIS_CONFIG;
@@ -26,6 +26,7 @@ window.PMIS_VERSION = '2.1';
     design: ['설계회신', '보완요청'], client: ['발주처의견'], partner: ['보완요청'],
   };
   const ACTION_COLOR = { 설계회신: 'teal', 감리회신: 'purple', 협력사배포: 'green', 발주처의견: 'orange', 보완요청: 'red', 원청의견: 'blue' };
+  const ROLES = { user: '일반사용자', admin: '관리자', super: '최고관리자' };
   const VIEW_LABEL = { all: '전체 현황', RFI: 'RFI 기술질의', FCR: 'FCR 설계변경', DWG: '도면배포현황', users: '사용자 관리', settings: '알림 설정' };
 
   const ICONS = {
@@ -57,6 +58,9 @@ window.PMIS_VERSION = '2.1';
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const isPosco = () => S.me?.group_type === 'posco';
   const isPartner = () => S.me?.group_type === 'partner';
+  const isSuper = () => S.me?.role === 'super';
+  const isAdmin = () => ['admin', 'super'].includes(S.me?.role);
+  const activeUsers = () => [...S.dir.values()].filter((u) => u.is_active !== false && !u.deleted_at);
   const can = (m) => S.menus.includes(m);
   const kstDate = (offsetDays = 0) => new Date(Date.now() + 9 * 3600e3 + offsetDays * 86400e3).toISOString().slice(0, 10);
   const dday = (date) => (date ? Math.round((new Date(`${date}T00:00:00+09:00`) - new Date(`${kstDate()}T00:00:00+09:00`)) / 86400000) : null);
@@ -65,7 +69,7 @@ window.PMIS_VERSION = '2.1';
     const d = new Date(ts); const p = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())}${withTime ? ` ${p(d.getHours())}:${p(d.getMinutes())}` : ''}`;
   };
-  const userName = (id) => { const u = S.dir.get(id); return u ? `${u.name} (${u.company_name})` : '알 수 없음'; };
+  const userName = (id) => { const u = S.dir.get(id); return u ? `${u.name} (${u.company_name})${u.deleted_at ? ' · 삭제된 사용자' : ''}` : '알 수 없음'; };
   const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
   const statusBadge = (s) => `<span class="status st-${esc(s)}">${esc(STATUS[s] || s)}</span>`;
   const groupTag = (g) => `<span class="tag ${GROUP_COLOR[g] || ''}">${esc(GROUPS[g] || g)}</span>`;
@@ -159,12 +163,12 @@ window.PMIS_VERSION = '2.1';
 
   function applyProfile(me) {
     S.me = me;
-    S.menus = me.is_admin ? ['RFI', 'FCR', 'DWG'] : (me.menu_perms || DEFAULT_MENUS[me.group_type] || []);
+    S.menus = me.role === 'super' ? ['RFI', 'FCR', 'DWG'] : (me.menu_perms || DEFAULT_MENUS[me.group_type] || []);
     $('#meName').textContent = me.name;
-    $('#meGroup').textContent = `${me.company_name} · ${GROUPS[me.group_type]}${me.is_admin ? ' · 최고관리자' : ''}`;
-    $('#roleBadge').textContent = me.is_admin ? '최고관리자' : `${GROUPS[me.group_type]} 권한`;
+    $('#meGroup').textContent = `${me.company_name} · ${GROUPS[me.group_type]} · ${ROLES[me.role] || '일반사용자'}`;
+    $('#roleBadge').textContent = me.role === 'user' ? `${GROUPS[me.group_type]} · 일반사용자` : ROLES[me.role];
     $$('.nav-item[data-menu]').forEach((b) => { b.hidden = !b.dataset.menu.split(',').some(can); });
-    $$('[data-admin]').forEach((el) => { el.hidden = !me.is_admin; });
+    $$('[data-admin]').forEach((el) => { el.hidden = !['admin', 'super'].includes(me.role); });
   }
 
   async function boot(session) {
@@ -586,11 +590,11 @@ window.PMIS_VERSION = '2.1';
         <div class="people">${assigned.map((u) => `<span class="tag ${GROUP_COLOR[u.group_type]}">${esc(u.name)} · ${esc(u.company_name)}</span>`).join('') || '<span class="hint">-</span>'}</div></div>
       ${isPosco() ? `<div class="info-section"><p class="info-label">원청 관리</p><div class="people">
         <button class="btn sm" data-act="edit">정보 · 권한 수정</button>
-        ${S.me.is_admin ? '<button class="btn danger sm" data-act="delete">삭제</button>' : ''}</div></div>` : ''}`;
+        ${isAdmin() ? '<button class="btn danger sm" data-act="delete">삭제</button>' : ''}</div></div>` : ''}`;
   }
 
   function partnerPicker(selected = [], name = 'dist') {
-    const partners = [...S.dir.values()].filter((u) => u.group_type === 'partner');
+    const partners = activeUsers().filter((u) => u.group_type === 'partner');
     const byCo = partners.reduce((m, u) => ((m[u.company_name] ||= []).push(u), m), {});
     return `<div class="pick">${Object.entries(byCo).map(([co, us]) => `<div class="pick-group">${esc(co)}</div>${
       us.map((u) => `<label><input type="checkbox" name="${name}" value="${u.id}" data-co="${esc(co)}" ${selected.includes(u.id) ? 'checked' : ''}>${esc(u.name)} · ${esc(u.email)}</label>`).join('')}`).join('')
@@ -715,7 +719,7 @@ window.PMIS_VERSION = '2.1';
         ${t.sharepoint_ref ? `<div class="sp-ref"><span>${esc(t.sharepoint_ref)}</span><button data-copy="${esc(t.sharepoint_ref)}">경로 복사</button></div>` : '<p class="hint">등록된 SharePoint 경로가 없습니다.</p>'}</div>
       ${isPosco() ? `<div class="info-section"><p class="info-label">원청 관리</p><div class="people">
         <button class="btn sm" data-act="edit">정보 · 협력사 수정</button>
-        ${S.me.is_admin ? '<button class="btn danger sm" data-act="delete">삭제</button>' : ''}</div></div>` : ''}`;
+        ${isAdmin() ? '<button class="btn danger sm" data-act="delete">삭제</button>' : ''}</div></div>` : ''}`;
 
     // 수령 현황 탭
     const mine = myRcpt(t);
@@ -753,7 +757,7 @@ window.PMIS_VERSION = '2.1';
       ${Object.keys(GROUPS).map((g) => `<label class="check-label big"><input type="checkbox" name="grp" value="${g}" ${(doc?.assigned_groups || ['posco']).includes(g) ? 'checked' : ''} ${g === 'posco' ? 'disabled checked' : ''}>${GROUPS[g]}</label>`).join('')}</div></div>
       <div class="full"><p class="info-label">지정 인원 (알림 수신)</p><div class="pick">
       ${Object.keys(GROUPS).map((g) => {
-        const us = [...S.dir.values()].filter((u) => u.group_type === g);
+        const us = activeUsers().filter((u) => u.group_type === g);
         return us.length ? `<div class="pick-group">${GROUPS[g]}</div>${us.map((u) => `<label><input type="checkbox" name="usr" value="${u.id}" data-g="${g}" ${sel.has(u.id) ? 'checked' : ''}>${esc(u.name)} · ${esc(u.company_name)}</label>`).join('')}` : '';
       }).join('')}</div></div>`;
   }
@@ -792,7 +796,7 @@ window.PMIS_VERSION = '2.1';
     $('#kakaoWrap').hidden = false; $('#formKakao').checked = false;
     const lines = (t?.drawing_items || []).map((i) => [i.drawing_no, i.drawing_title || '', i.revision || ''].join(' | ')).join('\n');
     const companies = (t?.drawing_recipients || []).map((r) => r.company_name);
-    const selected = [...S.dir.values()].filter((u) => u.group_type === 'partner' && companies.includes(u.company_name)).map((u) => u.id);
+    const selected = activeUsers().filter((u) => u.group_type === 'partner' && companies.includes(u.company_name)).map((u) => u.id);
     $('#formBody').innerHTML = `<div class="form-grid">
       <label>배포번호<input name="dist_number" class="text-input" required pattern="DWG-\\d{4}-\\d{3,4}" value="${esc(t?.dist_number || nextNumber('DWG', S.dwg, 'dist_number'))}" ${t ? 'readonly' : ''}></label>
       <label>관련 문서 (쉼표 구분)<input name="related_docs" class="text-input" value="${esc((t?.related_docs || []).join(', '))}" placeholder="FCR-2026-008"></label>
@@ -896,69 +900,137 @@ window.PMIS_VERSION = '2.1';
     await loadAll(); openDwg(id);
   }
 
-  /* ============================== 사용자 관리 ============================== */
+  /* ============================== 사용자 관리 (표에서 바로 편집) ============================== */
   let USERS = [];
+  const MENU_SHORT = { RFI: 'RFI', FCR: 'FCR', DWG: '도면배포' };
   async function loadUsers() {
-    const { data, error } = await db.from('users').select('*').order('group_type').order('company_name').order('name');
+    const { data, error } = await db.from('users').select('*').is('deleted_at', null)
+      .order('group_type').order('company_name').order('name');
     if (error) return toast(friendlyError(error), true);
     USERS = data; renderUsers();
   }
+
+  // 이 행을 내가 수정할 수 있는지: 최고관리자는 전부(본인 등급·활성 제외), 관리자는 일반사용자 + 본인
+  const canEditRow = (u) => isSuper() || u.role === 'user' || u.id === S.me.id;
+  const canDeleteRow = (u) => isAdmin() && u.role !== 'super' && u.id !== S.me.id && (isSuper() || u.role === 'user');
+
+  function userRow(u) {
+    const ed = canEditRow(u); const dis = ed ? '' : 'disabled';
+    const menus = u.role === 'super' ? ['RFI', 'FCR', 'DWG'] : (u.menu_perms || []);
+    const roleCell = u.role === 'super' ? '<span class="tag blue">최고관리자</span>'
+      : `<select name="role" ${isSuper() ? '' : 'disabled'} title="${isSuper() ? '' : '관리자 지정은 최고관리자만 가능합니다'}">
+          <option value="user" ${u.role === 'user' ? 'selected' : ''}>일반사용자</option>
+          <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>관리자</option></select>`;
+    const self = u.id === S.me.id;
+    return `<tr data-uid="${u.id}" class="${u.is_active ? '' : 'inactive'}">
+      <td><input class="cell" name="name" value="${esc(u.name)}" ${dis} required></td>
+      <td><input class="cell" name="email" type="email" value="${esc(u.email)}" ${dis} required></td>
+      <td><input class="cell" name="company_name" value="${esc(u.company_name)}" ${dis} required></td>
+      <td><select name="group_type" ${dis}>${Object.entries(GROUPS).map(([k, v]) => `<option value="${k}" ${k === u.group_type ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
+      <td>${roleCell}</td>
+      <td><input class="cell" name="phone_number" value="${esc(u.phone_number || '')}" ${dis} placeholder="010-"></td>
+      ${['RFI', 'FCR', 'DWG'].map((m) => `<td class="c"><input type="checkbox" name="menu" value="${m}" ${menus.includes(m) ? 'checked' : ''} ${ed && u.role !== 'super' ? '' : 'disabled'}></td>`).join('')}
+      <td class="c"><input type="checkbox" name="notify_email" ${u.notify_email ? 'checked' : ''} ${dis}></td>
+      <td class="c"><input type="checkbox" name="notify_kakao" ${u.notify_kakao ? 'checked' : ''} ${dis}></td>
+      <td class="c"><input type="checkbox" name="is_active" ${u.is_active ? 'checked' : ''} ${ed && !self && u.role !== 'super' ? '' : 'disabled'}></td>
+      <td>${u.auth_user_id ? '<span class="tag green">가입완료</span>' : '<span class="tag">가입대기</span>'}</td>
+      <td class="c">${canDeleteRow(u) ? '<button class="btn danger sm" data-del>삭제</button>' : ''}</td></tr>`;
+  }
+
+  function newRow() {
+    const g = 'partner';
+    return `<tr class="new-row" id="newUserRow">
+      <td><input class="cell" name="name" placeholder="이름"></td>
+      <td><input class="cell" name="email" type="email" placeholder="이메일"></td>
+      <td><input class="cell" name="company_name" placeholder="회사명 (협력사는 정확히 동일하게)"></td>
+      <td><select name="group_type">${Object.entries(GROUPS).map(([k, v]) => `<option value="${k}" ${k === g ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
+      <td><select name="role" ${isSuper() ? '' : 'disabled'}><option value="user">일반사용자</option><option value="admin">관리자</option></select></td>
+      <td><input class="cell" name="phone_number" placeholder="010-"></td>
+      ${['RFI', 'FCR', 'DWG'].map((m) => `<td class="c"><input type="checkbox" name="menu" value="${m}" ${DEFAULT_MENUS[g].includes(m) ? 'checked' : ''}></td>`).join('')}
+      <td class="c"><input type="checkbox" name="notify_email" checked></td>
+      <td class="c"><input type="checkbox" name="notify_kakao"></td>
+      <td class="c"><input type="checkbox" name="is_active" checked></td>
+      <td colspan="2"><button class="btn primary sm" data-add>추가</button></td></tr>`;
+  }
+
   function renderUsers() {
     const g = $('#uGroup').value; const q = $('#uSearch').value.trim().toLowerCase();
     const list = USERS.filter((u) => (!g || u.group_type === g) && (!q || `${u.name} ${u.company_name} ${u.email}`.toLowerCase().includes(q)));
-    $('#usersTable').innerHTML = `<table class="records-table"><thead><tr><th>이름 · 이메일</th><th>그룹 · 회사</th><th>메뉴 권한 · 알림</th><th>상태</th></tr></thead><tbody>
-      ${list.map((u) => {
-        const menus = u.is_admin ? ['RFI', 'FCR', 'DWG'] : (u.menu_perms || []);
-        return `<tr class="record-row" data-uid="${u.id}"><td><div class="record-title">${esc(u.name)}${u.is_admin ? ' <span class="tag blue">최고관리자</span>' : ''}</div><div class="record-summary">${esc(u.email)} ${u.phone_number ? `· ${esc(u.phone_number)}` : ''}</div></td>
-        <td class="topic-cell">${groupTag(u.group_type)}<small>${esc(u.company_name)}</small></td>
-        <td class="topic-cell"><div class="menu-tags">${menus.map((m) => `<span class="tag purple">${esc(MENUS[m] || m)}</span>`).join('') || '<span class="tag red">메뉴 없음</span>'}</div>
-          <div class="menu-tags">${u.notify_email ? '<span class="tag blue">메일</span>' : ''}${u.notify_kakao ? '<span class="tag orange">카카오</span>' : ''}</div></td>
-        <td class="page-cell">${u.is_active ? (u.auth_user_id ? '<span class="tag green">가입완료</span>' : '<span class="tag">가입대기</span>') : '<span class="tag red">비활성</span>'}</td></tr>`;
-      }).join('')}</tbody></table>`;
+    $('#usersTable').innerHTML = `<div class="user-grid-wrap"><table class="user-grid"><thead><tr>
+      <th>이름</th><th>이메일</th><th>회사</th><th>그룹</th><th>권한등급</th><th>휴대전화</th>
+      ${['RFI', 'FCR', 'DWG'].map((m) => `<th class="c">${MENU_SHORT[m]}</th>`).join('')}
+      <th class="c">메일알림</th><th class="c">카카오</th><th class="c">활성</th><th>가입</th><th class="c">삭제</th></tr></thead>
+      <tbody>${list.map(userRow).join('')}${newRow()}</tbody></table></div>
+      <p class="hint pad-x">칸을 고치면 바로 저장됩니다. 그룹을 바꾸면 메뉴 권한이 그룹 기본값으로 바뀝니다. 관리자 지정은 최고관리자만 할 수 있습니다.</p>`;
   }
   $('#uGroup').innerHTML = `<option value="">그룹 전체</option>${Object.entries(GROUPS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}`;
   $('#uGroup').addEventListener('change', renderUsers);
   $('#uSearch').addEventListener('input', debounce(renderUsers, 150));
+  $('#addUserBtn').addEventListener('click', () => { const r = $('#newUserRow'); r?.scrollIntoView({ behavior: 'smooth', block: 'center' }); r?.querySelector('[name=name]').focus(); });
 
-  let editingUser = null;
-  const setMenuChecks = (menus) => $$('#userForm input[name=menu]').forEach((i) => { i.checked = menus.includes(i.value); });
-  function openUserForm(u = null) {
-    editingUser = u;
-    const f = $('#userForm');
-    $('#userFormTitle').textContent = u ? '사용자 수정' : '사용자 추가';
-    f.group_type.innerHTML = Object.entries(GROUPS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
-    f.name.value = u?.name || ''; f.email.value = u?.email || ''; f.company_name.value = u?.company_name || '';
-    f.group_type.value = u?.group_type || 'partner'; f.phone_number.value = u?.phone_number || '';
-    f.notify_email.checked = u ? u.notify_email : true; f.notify_kakao.checked = !!u?.notify_kakao;
-    f.is_admin.checked = !!u?.is_admin; f.is_active.checked = u ? u.is_active : true;
-    setMenuChecks(u?.menu_perms || DEFAULT_MENUS[f.group_type.value]);
-    $('#userDialog').showModal();
-  }
-  $('#userForm').group_type.addEventListener('change', (e) => setMenuChecks(DEFAULT_MENUS[e.target.value]));
-  $('#addUserBtn').addEventListener('click', () => openUserForm());
-  $('#usersTable').addEventListener('click', (e) => { const r = e.target.closest('[data-uid]'); if (r) openUserForm(USERS.find((u) => u.id === r.dataset.uid)); });
-  $('#userForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const f = e.target;
-    if (editingUser?.id === S.me.id && (!f.is_admin.checked || !f.is_active.checked)) {
-      return toast('본인 계정의 최고관리자·활성 설정은 해제할 수 없습니다.', true);
+  function flash(tr, ok) { tr.classList.remove('saved', 'failed'); void tr.offsetWidth; tr.classList.add(ok ? 'saved' : 'failed'); }
+  const rowMenus = (tr) => $$('input[name=menu]:checked', tr).map((i) => i.value);
+
+  // 칸 하나 바뀔 때마다 저장
+  $('#usersTable').addEventListener('change', async (e) => {
+    const el = e.target; const tr = el.closest('tr');
+    if (!tr) return;
+    if (tr.id === 'newUserRow') {
+      if (el.name === 'group_type') $$('input[name=menu]', tr).forEach((i) => { i.checked = DEFAULT_MENUS[el.value].includes(i.value); });
+      return;
     }
-    const row = {
-      name: f.name.value.trim(), email: f.email.value.trim().toLowerCase(), company_name: f.company_name.value.trim(),
-      group_type: f.group_type.value, phone_number: f.phone_number.value.trim() || null,
-      notify_email: f.notify_email.checked, notify_kakao: f.notify_kakao.checked, is_admin: f.is_admin.checked, is_active: f.is_active.checked,
-      menu_perms: $$('input[name=menu]:checked', f).map((i) => i.value),
-    };
-    const q = editingUser ? db.from('users').update(row).eq('id', editingUser.id) : db.from('users').insert(row);
-    const { error } = await q;
-    if (error) return toast(/duplicate/i.test(error.message) ? '이미 등록된 이메일입니다.' : friendlyError(error), true);
-    $('#userDialog').close(); toast('저장되었습니다.'); loadUsers(); loadAll();
+    const u = USERS.find((x) => x.id === tr.dataset.uid); if (!u) return;
+    let patch = {};
+    if (el.name === 'menu') patch.menu_perms = rowMenus(tr);
+    else if (el.type === 'checkbox') patch[el.name] = el.checked;
+    else if (el.name === 'group_type') {
+      patch = { group_type: el.value, menu_perms: DEFAULT_MENUS[el.value] };
+    } else {
+      const v = el.value.trim();
+      if (['name', 'email', 'company_name'].includes(el.name) && !v) { el.value = u[el.name]; return toast('비울 수 없는 칸입니다.', true); }
+      if (el.name === 'email' && u.auth_user_id && !confirm('이미 가입한 사용자의 이메일을 바꾸면 메일 자동등록 기준 주소가 바뀝니다. 로그인 이메일은 그대로입니다. 계속할까요?')) { el.value = u.email; return; }
+      patch[el.name] = el.name === 'email' ? v.toLowerCase() : (v || null);
+    }
+    if (el.name === 'role' && el.value === 'admin' && !confirm(`${u.name} 님을 관리자로 지정할까요?\n관리자는 사용자 추가·수정·삭제와 문서 삭제를 할 수 있습니다.`)) { el.value = u.role; return; }
+    const { data, error } = await db.from('users').update(patch).eq('id', u.id).select().single();
+    if (error) { toast(friendlyError(error), true); flash(tr, false); tr.outerHTML = userRow(u); return; }
+    Object.assign(u, data);
+    if (patch.group_type || patch.role || 'is_active' in patch) tr.outerHTML = userRow(u);
+    else flash(tr, true);
+    if (u.id === S.me.id) { const { data: me } = await db.rpc('my_profile'); if (me?.[0]) applyProfile(me[0]); }
+    loadAll();
+  });
+
+  $('#usersTable').addEventListener('click', async (e) => {
+    const tr = e.target.closest('tr'); if (!tr) return;
+    if (e.target.closest('[data-add]')) {
+      const v = (n) => tr.querySelector(`[name=${n}]`);
+      const row = {
+        name: v('name').value.trim(), email: v('email').value.trim().toLowerCase(), company_name: v('company_name').value.trim(),
+        group_type: v('group_type').value, role: v('role').value, phone_number: v('phone_number').value.trim() || null,
+        menu_perms: rowMenus(tr), notify_email: v('notify_email').checked, notify_kakao: v('notify_kakao').checked, is_active: v('is_active').checked,
+      };
+      if (!row.name || !row.email || !row.company_name) return toast('이름·이메일·회사명을 입력하세요.', true);
+      const { error } = await db.from('users').insert(row);
+      if (error) return toast(/duplicate/i.test(error.message) ? '이미 등록된 이메일입니다.' : friendlyError(error), true);
+      toast(`${row.name} 님을 추가했습니다. 같은 이메일로 [계정 만들기] 하면 연결됩니다.`);
+      await loadUsers(); loadAll();
+      return;
+    }
+    if (e.target.closest('[data-del]')) {
+      const u = USERS.find((x) => x.id === tr.dataset.uid); if (!u) return;
+      if (!confirm(`${u.name} (${u.company_name}) 사용자를 삭제할까요?\n\n· 로그인 계정이 삭제되고 목록에서 사라집니다.\n· 과거 RFI/FCR 이력의 작성자 이름은 남습니다.\n· 되돌릴 수 없습니다. 다시 쓰려면 새로 추가해야 합니다.`)) return;
+      const { error } = await db.rpc('admin_delete_user', { p_id: u.id });
+      if (error) return toast(friendlyError(error), true);
+      toast(`${u.name} 님을 삭제했습니다.`);
+      await loadUsers(); loadAll();
+    }
   });
 
   /* ============================== 알림 설정 ============================== */
   function renderSettings() {
     const me = S.me;
-    $('#profileBox').innerHTML = `<b>${esc(me.name)}</b> · ${esc(me.email)}<br>${esc(me.company_name)} · ${GROUPS[me.group_type]}${me.is_admin ? ' · 최고관리자' : ''}
+    $('#profileBox').innerHTML = `<b>${esc(me.name)}</b> · ${esc(me.email)}<br>${esc(me.company_name)} · ${GROUPS[me.group_type]} · ${ROLES[me.role] || '일반사용자'}
       <br>메뉴: ${S.menus.map((m) => MENUS[m]).join(', ') || '없음'}`;
     $('#sEmail').checked = me.notify_email; $('#sKakao').checked = me.notify_kakao; $('#sPhone').value = me.phone_number || '';
   }

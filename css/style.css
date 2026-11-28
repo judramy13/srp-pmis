@@ -222,3 +222,24 @@ dialog::backdrop{background:#1e34565c;backdrop-filter:blur(4px)}
 .rcpt-row b{color:#334761}.rcpt-row small{color:#8a97ab;margin-left:auto}.rcpt-row .rcpt-note{flex-basis:100%;color:#6a7d9a;font-size:13px;white-space:pre-wrap}
 .doc-link{color:#2f63c4;text-decoration:underline;cursor:pointer;background:none;padding:0;font:inherit}
 .menu-tags{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}
+
+/* ---------- v2.2: 사용자 관리 표 ---------- */
+.user-grid-wrap{overflow:auto;border-top:1px solid var(--line)}
+.user-grid{width:100%;min-width:1240px;border-collapse:collapse;font-size:14px}
+.user-grid th{font-size:12px;font-weight:600;color:#7d8ca1;background:#f8fafd;text-align:left;padding:10px 8px;border-bottom:1px solid #e8edf4;white-space:nowrap}
+.user-grid td{padding:6px 4px;border-bottom:1px solid #eef2f8;vertical-align:middle}
+.user-grid th.c,.user-grid td.c{text-align:center}
+.user-grid td:first-child,.user-grid th:first-child{padding-left:20px}
+.user-grid input.cell{width:100%;min-width:64px;border:1px solid transparent;background:transparent;border-radius:6px;padding:7px 8px;font-size:14px;color:#2c4263}
+.user-grid input.cell:hover:not(:disabled){border-color:#dce5f2;background:#fff}
+.user-grid input.cell:focus{outline:0;border-color:#7fa5ed;background:#fff;box-shadow:0 0 0 3px #2563eb12}
+.user-grid input[name=email]{min-width:180px}.user-grid input[name=company_name]{min-width:110px}.user-grid input[name=phone_number]{min-width:110px}
+.user-grid select{width:auto;font-size:13px;padding:6px 8px}
+.user-grid input[type=checkbox]{width:17px;height:17px;accent-color:var(--blue);cursor:pointer}
+.user-grid :disabled{cursor:not-allowed;opacity:.65}
+.user-grid tr.inactive td{background:#fafafa}.user-grid tr.inactive input.cell{color:#9aa5b5}
+.user-grid tr.new-row td{background:#f6f9ff;border-top:2px dashed #cfdcf1}
+.user-grid tr.saved td{animation:rowok 1.2s}.user-grid tr.failed td{animation:rowfail 1.2s}
+@keyframes rowok{0%{background:#dff3e6}100%{background:transparent}}
+@keyframes rowfail{0%{background:#fde2e1}100%{background:transparent}}
+.pad-x{padding:12px 20px 16px}
