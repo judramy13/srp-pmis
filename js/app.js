@@ -1,5 +1,5 @@
-/* 서리풀 북측 RFI / FCR / 도면배포 PMIS — 프론트엔드 v2.7 (Vanilla JS + Supabase) */
-window.PMIS_VERSION = '2.7';
+/* 서리풀 북측 RFI / FCR / 도면배포 PMIS — 프론트엔드 v2.8 (Vanilla JS + Supabase) */
+window.PMIS_VERSION = '2.8';
 'use strict';
 (() => {
   const CFG = window.PMIS_CONFIG;
@@ -468,13 +468,13 @@ window.PMIS_VERSION = '2.7';
 
     const replyCount = {};
     S.replies.forEach((r) => { replyCount[r.document_id] = (replyCount[r.document_id] || 0) + 1; });
-    $('#tableWrap').innerHTML = `<table class="records-table"><thead><tr><th>문서</th><th>상태 · 공종</th><th>발송일 → 회신기한</th><th>최종 회신 · 소요</th><th>상세</th></tr></thead><tbody>
+    $('#tableWrap').innerHTML = `<table class="records-table"><thead><tr><th>문서</th><th>상태 · 공종</th><th class="c">발송일</th><th class="c">회신기한</th><th class="c">최종 회신</th><th class="c">소요일</th><th>상세</th></tr></thead><tbody>
       ${slice.map((d) => {
         const rd = replyDays(d); const el = elapsedDays(d);
         const lateReply = d.replied_at && d.due_date && d.replied_at > d.due_date;
-        const replyCell = d.replied_at
-          ? `<strong class="${lateReply ? 'over' : 'ok'}">${esc(d.replied_at)}</strong><small>소요 <b>${rd ?? '-'}일</b>${lateReply ? ` · 기한초과 ${daysBetween(d.due_date, d.replied_at)}일` : ' · 기한 내'}</small>`
-          : `<strong class="muted">미회신</strong><small>${el !== null ? `발송 후 ${el}일 경과` : '-'}</small>`;
+        const daysCell = d.replied_at
+          ? `<span class="${lateReply ? 'over' : 'ok'}" title="${lateReply ? `기한초과 ${daysBetween(d.due_date, d.replied_at)}일` : '기한 내 회신'}">${rd ?? '-'}일</span>`
+          : `<span class="muted" title="미회신 · 발송 후 경과일">${el !== null ? `${el}일 경과` : '-'}</span>`;
         const n = dday(d.due_date); const waiting = WAITING.includes(d.status);
         const cls = waiting && n !== null ? (n < 0 ? 'over' : n <= SOON_DAYS ? 'soon' : '') : '';
         const ddText = n === null ? '' : waiting ? (n < 0 ? `D+${-n} 경과` : n === 0 ? 'D-Day' : `D-${n}`) : '';
@@ -487,8 +487,10 @@ window.PMIS_VERSION = '2.7';
               <span class="tag gray">${d.source_channel === 'EMAIL' ? '메일 자동등록' : '웹 등록'}</span>
               ${replyCount[d.id] ? `<span class="tag teal">이력 ${replyCount[d.id]}</span>` : ''}</div></td>
           <td class="topic-cell">${statusBadge(d.status)}<small>${esc(d.discipline || '공종 미지정')}</small></td>
-          <td class="round-cell"><strong class="${cls}">${d.due_date ? esc(d.due_date) : '-'}</strong><small>발송 ${esc(d.sent_at || '-')}${ddText ? ` · ${ddText}` : ''}</small></td>
-          <td class="round-cell">${replyCell}</td>
+          <td class="date-cell" data-label="발송일">${esc(d.sent_at || '-')}</td>
+          <td class="date-cell" data-label="회신기한"><span class="${cls}" title="${esc(ddText)}">${esc(d.due_date || '-')}</span></td>
+          <td class="date-cell" data-label="최종 회신">${d.replied_at ? esc(d.replied_at) : '<span class="muted">미회신</span>'}</td>
+          <td class="date-cell" data-label="소요일">${daysCell}</td>
           <td class="page-cell"><span class="open-page">열기<span class="ico" data-icon="open"></span></span></td></tr>`;
       }).join('')}</tbody></table>`;
     paintIcons($('#tableWrap'));
