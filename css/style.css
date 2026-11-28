@@ -254,3 +254,16 @@ dialog::backdrop{background:#1e34565c;backdrop-filter:blur(4px)}
 .group-grid input[name=name]{min-width:120px}
 .legend{padding:16px 22px 20px;border-top:1px solid var(--line);background:#fafcff}
 .legend p{margin:0 0 8px;font-size:13px;line-height:1.75;color:#55688a}.legend b{color:#2c4263;margin-right:6px}
+
+/* ---------- v2.5: 첨부·원본 ---------- */
+.upload-box{display:flex;gap:10px;align-items:center;margin-bottom:14px}
+.file-item{border:1px solid #e1e8f3;border-radius:10px;padding:12px 14px;margin-bottom:10px;background:#fff}
+.file-head{display:flex;gap:8px;align-items:center;font-size:14px;color:#2c4263;overflow-wrap:anywhere}
+.file-sub{font-size:12px;color:#8a97ab;margin:6px 0 10px}
+.file-open:not(:empty){margin-top:12px;border-top:1px dashed #dce5f2;padding-top:12px}
+.mail-meta{font-size:13px;line-height:1.8;color:#4a5f80;background:#f7f9fc;border-radius:8px;padding:10px 12px;margin-bottom:12px;overflow-wrap:anywhere}
+.mail-body{font-size:13px;line-height:1.8;color:#4a5f80;white-space:pre-wrap;max-height:420px;overflow:auto;background:#fafcff;border:1px solid #eef2f8;border-radius:8px;padding:10px 12px;overflow-wrap:anywhere}
+.att-list{display:flex;flex-wrap:wrap;gap:6px}
+.att{border:1px solid #cfdcf1;background:#f6f9ff;color:#2f63c4;border-radius:7px;padding:6px 10px;font-size:13px;text-align:left;overflow-wrap:anywhere}
+.att:hover{background:#eaf1ff}.att small{color:#8a97ab;margin-left:4px}
+.doc-link.small{font-size:12px;margin-left:6px}

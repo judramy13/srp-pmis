@@ -1,5 +1,5 @@
-/* 서리풀 북측 RFI / FCR / 도면배포 PMIS — 프론트엔드 v2.4 (Vanilla JS + Supabase) */
-window.PMIS_VERSION = '2.4';
+/* 서리풀 북측 RFI / FCR / 도면배포 PMIS — 프론트엔드 v2.5 (Vanilla JS + Supabase) */
+window.PMIS_VERSION = '2.5';
 'use strict';
 (() => {
   const CFG = window.PMIS_CONFIG;
@@ -89,6 +89,24 @@ window.PMIS_VERSION = '2.4';
   const statusBadge = (s) => `<span class="status st-${esc(s)}">${esc(STATUS[s] || s)}</span>`;
   const groupTag = (g) => `<span class="tag ${GROUP_COLOR[g] || 'gray'}">${esc(GROUPS[g] || '(삭제된 그룹)')}</span>`;
 
+  // 문서번호 인식 (Worker 의 parseDocRef 와 동일 규칙)
+  function parseDocRef(subject = '') {
+    const s = subject.normalize('NFC').replace(/^\s*((re|fw|fwd|회신|전달|답장)\s*[:：]\s*)+/gi, '');
+    let m = s.match(/서리풀\s*북\s*[-_ ]\s*(RFI|FCR)\s*[-_ ]\s*(?:([^\s\-_()\d][^\s\-_()]*?)\s*[-_ ]\s*)?(\d{6})(?:\s*-\s*(\d{1,2}))?(?!\d)/i);
+    let type; let disc; let date; let seq;
+    if (m) [, type, disc, date, seq] = m;
+    else {
+      m = s.match(/(?<!\d)(\d{6})(?:\s*-\s*(\d{1,2}))?\s*[-_ ]\s*서리풀\s*북\s*[-_ ]\s*(RFI|FCR)\s*[-_ ]\s*([^\s\-_()]+)/i);
+      if (m) [, date, seq, type, disc] = m;
+    }
+    if (!m) return null;
+    type = type.toUpperCase(); seq = seq ? seq.padStart(2, '0') : ''; disc = disc || '';
+    const tail = seq ? `-${seq}` : '';
+    return { type, disc, date, key: `${type}-${date}${tail}`, number: `서리풀북-${type}${disc ? `-${disc}` : ''}-${date}${tail}`,
+      title: s.slice(m.index + m[0].length).replace(/^\s*\([^)]*\)/, '').replace(/^[\s_\-:)]+/, '').trim() };
+  }
+  const fmtSize = (b) => (b == null ? '' : b > 1048576 ? `${(b / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.round(b / 1024))}KB`);
+
   async function loadGroups() {
     const { data, error } = await db.from('groups').select('*').order('sort').order('name');
     if (error) { toast(friendlyError(error), true); return; }
@@ -120,7 +138,8 @@ window.PMIS_VERSION = '2.4';
     if (/row-level security/i.test(m)) return '권한이 없습니다. (그룹·메뉴 권한 정책)';
     if (/duplicate key.*doc_number/i.test(m)) return '이미 등록된 문서번호입니다.';
     if (/duplicate key.*dist_number/i.test(m)) return '이미 등록된 배포번호입니다.';
-    if (/documents_number_format|dwg_number_ck/i.test(m)) return '번호 형식은 RFI-2026-001 / FCR-2026-001 / DWG-2026-001 입니다.';
+    if (/documents_doc_key_uq/i.test(m)) return '같은 문서번호(날짜·순번)가 이미 있습니다.';
+    if (/documents_key_ck/i.test(m)) return '문서번호를 인식할 수 없습니다. 예: 서리풀북-RFI-건축-260625-01';
     if (/documents_number_type/i.test(m)) return '문서번호 접두어와 문서구분이 다릅니다.';
     if (/Database error saving new user|미등록/i.test(m)) return 'PMIS에 등록되지 않은 이메일입니다. 관리자에게 등록을 요청하세요.';
     if (/Invalid login/i.test(m)) return '이메일 또는 비밀번호가 올바르지 않습니다.';
@@ -244,6 +263,7 @@ window.PMIS_VERSION = '2.4';
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'replies' }, reload)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'drawing_transmittals' }, reload)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'drawing_recipients' }, reload)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'mail_archives' }, reload)
       .subscribe((status) => $('#rtDot').classList.toggle('on', status === 'SUBSCRIBED'));
   }
 
@@ -293,7 +313,7 @@ window.PMIS_VERSION = '2.4';
           ? [d.dist_number, d.title, d.note, d.discipline, (d.zones || []).join(' '), (d.related_docs || []).join(' '),
             (d.drawing_items || []).map((i) => `${i.drawing_no} ${i.drawing_title || ''}`).join(' '),
             (d.drawing_recipients || []).map((r) => r.company_name).join(' ')]
-          : [d.doc_number, d.title, d.content, d.drawing_refs, d.discipline, (d.zones || []).join(' '), d.sharepoint_ref, STATUS[d.status]])
+          : [d.doc_number, d.doc_key, d.title, d.content, d.drawing_refs, d.discipline, (d.zones || []).join(' '), d.sharepoint_ref, STATUS[d.status]])
           .join(' ').toLowerCase();
         if (!terms.every((t) => hay.includes(t))) return false;
       }
@@ -515,8 +535,9 @@ window.PMIS_VERSION = '2.4';
 
   function switchTab(tab) {
     $$('#dTabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-    ['info', 'reply', 'log'].forEach((t) => { $(`#tab-${t}`).hidden = t !== tab; });
+    ['info', 'reply', 'files', 'log'].forEach((t) => { $(`#tab-${t}`).hidden = t !== tab; });
   }
+  $('#dThread').addEventListener('click', (e) => { if (e.target.closest('[data-goto-files]')) switchTab('files'); });
   $('#dTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) switchTab(b.dataset.tab); });
   $('#dClose').addEventListener('click', () => $('#detailDialog').close());
   $('#detailDialog').addEventListener('close', () => { S.current = null; history.replaceState(null, '', location.pathname); });
@@ -538,6 +559,97 @@ window.PMIS_VERSION = '2.4';
   }
 
   const refreshDetail = (rebuild) => (S.current?.kind === 'dwg' ? refreshDwg(rebuild) : refreshDoc(rebuild));
+
+  /* ---------- 첨부·원본 탭 ---------- */
+  let PostalMimeLib = null;
+  async function openMail(path, box) {
+    box.innerHTML = '<div class="loading"><span class="spinner"></span>메일을 여는 중</div>';
+    try {
+      const { data, error } = await db.storage.from('pmis').download(path);
+      if (error) throw error;
+      PostalMimeLib ||= (await import('https://cdn.jsdelivr.net/npm/postal-mime@2.4.4/+esm')).default;
+      const mail = await PostalMimeLib.parse(await data.arrayBuffer());
+      const atts = mail.attachments || [];
+      const body = (mail.text && mail.text.trim()) ? mail.text
+        : (mail.html || '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|tr)>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/\n{3,}/g, '\n\n');
+      box.innerHTML = `<div class="mail-view">
+        <div class="mail-meta"><b>${esc(mail.subject || '')}</b><br>보낸 사람: ${esc(mail.from?.name || '')} &lt;${esc(mail.from?.address || '')}&gt;
+          <br>받는 사람: ${esc((mail.to || []).map((a) => a.name || a.address).join(', '))}${mail.cc?.length ? `<br>참조: ${esc(mail.cc.map((a) => a.name || a.address).join(', '))}` : ''}
+          <br>날짜: ${esc(mail.date ? fmt(mail.date) : '')}</div>
+        <p class="info-label">첨부파일 (${atts.length})</p>
+        <div class="att-list">${atts.map((a, i) => `<button class="att" data-att="${i}">${esc(a.filename || `첨부${i + 1}`)} <small>${fmtSize(a.content?.byteLength)}</small></button>`).join('') || '<span class="hint">첨부 없음</span>'}</div>
+        <p class="info-label" style="margin-top:14px">본문</p><div class="mail-body">${esc(body.slice(0, 20000))}</div></div>`;
+      $$('[data-att]', box).forEach((b) => b.addEventListener('click', () => {
+        const a = atts[+b.dataset.att];
+        saveBlob(new Blob([a.content], { type: a.mimeType || 'application/octet-stream' }), a.filename || 'attachment');
+      }));
+    } catch (e) { box.innerHTML = `<div class="notice warn">메일을 열 수 없습니다: ${esc(e.message || e)}</div>`; }
+  }
+
+  function saveBlob(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000);
+  }
+
+  async function renderFilesTab(col, id) {
+    const el = $('#tab-files');
+    const { data, error } = await db.from('mail_archives').select('*').eq(col, id).order('received_at');
+    if (error) { el.innerHTML = `<div class="notice warn">${esc(friendlyError(error))}</div>`; return; }
+    const rows = data || [];
+    $('#tbFiles').textContent = `첨부·원본 (${rows.length})`;
+    el.innerHTML = `${isPosco() ? `<div class="upload-box"><label class="btn sm">파일 직접 올리기<input type="file" id="fileUp" multiple hidden></label>
+        <span class="hint">과거 자료나 메일로 오지 않은 파일 (관리자)</span></div>` : ''}
+      ${rows.length ? rows.map((r, i) => `<div class="file-item" data-path="${esc(r.storage_path)}" data-kind="${r.kind}" data-name="${esc(r.file_name || '')}">
+          <div class="file-head"><span class="tag ${r.kind === 'EMAIL' ? 'blue' : 'green'}">v${i + 1} ${r.kind === 'EMAIL' ? '메일' : '파일'}</span>
+            <b>${esc(r.kind === 'EMAIL' ? (r.subject || '(제목 없음)') : r.file_name)}</b></div>
+          <div class="file-sub">${esc(r.from_name || '')} ${r.from_email ? `&lt;${esc(r.from_email)}&gt;` : ''} · ${fmt(r.received_at)} · ${fmtSize(r.size_bytes)}</div>
+          <div class="people">${r.kind === 'EMAIL' ? '<button class="btn sm" data-fa="open">메일·첨부 열기</button>' : ''}
+            <button class="btn sm" data-fa="down">${r.kind === 'EMAIL' ? '원본(.eml) 받기' : '내려받기'}</button>
+            ${isPosco() ? `<button class="btn danger sm" data-fa="del" data-id="${r.id}">삭제</button>` : ''}</div>
+          <div class="file-open"></div></div>`).join('')
+        : '<p class="hint">보관된 메일·파일이 없습니다. 이 문서 메일에 inbound@srp-pmis.kr 을 참조로 넣으면 자동 보관됩니다.</p>'}`;
+    $('#fileUp')?.addEventListener('change', (e) => uploadFiles(col, id, [...e.target.files]));
+  }
+
+  $('#tab-files').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-fa]'); if (!b) return;
+    const item = b.closest('.file-item'); const path = item.dataset.path;
+    if (b.dataset.fa === 'open') {
+      const box = $('.file-open', item);
+      if (box.innerHTML) { box.innerHTML = ''; return; }
+      return openMail(path, box);
+    }
+    if (b.dataset.fa === 'down') {
+      const { data, error } = await db.storage.from('pmis').download(path);
+      if (error) return toast(friendlyError(error), true);
+      return saveBlob(data, item.dataset.kind === 'EMAIL' ? `${(item.querySelector('b').textContent || 'mail').slice(0, 80)}.eml` : item.dataset.name);
+    }
+    if (b.dataset.fa === 'del') {
+      if (!confirm('이 파일을 삭제할까요? 되돌릴 수 없습니다.')) return;
+      await db.storage.from('pmis').remove([path]);
+      const { error } = await db.from('mail_archives').delete().eq('id', b.dataset.id);
+      if (error) return toast(friendlyError(error), true);
+      toast('삭제했습니다.'); refreshDetail(false);
+    }
+  });
+
+  async function uploadFiles(col, id, files) {
+    const folder = col === 'transmittal_id' ? 'dwg' : 'doc';
+    for (const f of files) {
+      const ext = (f.name.match(/\.[A-Za-z0-9]{1,8}$/) || [''])[0];
+      const path = `${folder}/${id}/${Date.now()}_${Math.random().toString(36).slice(2, 10)}${ext}`;
+      toast(`${f.name} 올리는 중…`);
+      const up = await db.storage.from('pmis').upload(path, f, { contentType: f.type || 'application/octet-stream' });
+      if (up.error) { toast(`${f.name}: ${friendlyError(up.error)}`, true); continue; }
+      const { error } = await db.from('mail_archives').insert({
+        [col]: id, kind: 'FILE', storage_path: path, file_name: f.name, size_bytes: f.size,
+        uploaded_by: S.me.id, from_name: S.me.name, from_email: S.me.email,
+      });
+      if (error) toast(friendlyError(error), true);
+    }
+    toast('업로드했습니다.'); refreshDetail(false);
+  }
 
   async function renderLogTab(col, id) {
     const { data } = await db.from('notification_logs').select('*').eq(col, id).order('sent_at', { ascending: false }).limit(200);
@@ -578,11 +690,12 @@ window.PMIS_VERSION = '2.4';
         <div class="msg-head"><span class="tag ${ACTION_COLOR[x.action_label] || ''}">${esc(x.action_label)}</span>
           <strong>${esc(userName(x.author_id))}</strong>${groupTag(x.author_group)}
           <span class="tag gray">${x.source_channel === 'EMAIL' ? '메일 회신' : '웹 회신'}</span><span class="when">${fmt(x.created_at)}</span></div>
-        <div class="msg-body">${esc(x.content)}</div>
+        <div class="msg-body">${esc(x.content)}${x.source_channel === 'EMAIL' ? ' <button class="doc-link small" data-goto-files>원본 메일 보기</button>' : ''}</div>
         ${x.drawing_refs || x.kakao_notified ? `<div class="msg-foot">${x.drawing_refs ? `<span>관련도면 ${esc(x.drawing_refs)}</span>` : ''}${x.kakao_notified ? '<span>카카오 알림 발송됨</span>' : ''}</div>` : ''}
       </article>`).join('');
 
     renderDocInfo(doc);
+    renderFilesTab('document_id', doc.id);
     if (isPosco()) renderLogTab('document_id', doc.id);
   }
 
@@ -606,7 +719,7 @@ window.PMIS_VERSION = '2.4';
       </dl></div>
       ${can('DWG') && relatedDwg.length ? `<div class="info-section"><p class="info-label">관련 도면배포 (${relatedDwg.length})</p>
         ${relatedDwg.map((t) => `<div><button class="doc-link" data-open-dwg="${t.id}">${esc(t.dist_number)}</button> ${esc(t.title)} <span class="hint">${fmt(t.distributed_at, false)}</span></div>`).join('')}</div>` : ''}
-      <div class="notice" style="margin-bottom:18px">회신은 이 문서 메일에 <b>전체회신</b>(참조: ${esc(CFG.INBOUND_ADDRESS)} 유지)하면 자동으로 이력에 기록됩니다.</div>
+      <div class="notice" style="margin-bottom:18px">회신은 이 문서 메일에 <b>전체회신</b>(참조: ${esc(CFG.INBOUND_ADDRESS)} 유지)하면 자동으로 이력에 기록되고 원본 메일·첨부가 [첨부·원본] 탭에 보관됩니다. 참조가 빠진 메일은 ${esc(CFG.INBOUND_ADDRESS)} 로 전달(FW)하면 됩니다.</div>
       <div class="info-section"><p class="info-label">원문 · 첨부 (사내 SharePoint)</p>
         ${doc.sharepoint_ref ? `<div class="sp-ref"><span>${esc(doc.sharepoint_ref)}</span><button data-copy="${esc(doc.sharepoint_ref)}">경로 복사</button></div>`
           : '<p class="hint">등록된 SharePoint 경로가 없습니다.</p>'}
@@ -716,6 +829,7 @@ window.PMIS_VERSION = '2.4';
       await loadAll(); refreshDwg();
     });
 
+    renderFilesTab('transmittal_id', t.id);
     if (isPosco()) renderLogTab('transmittal_id', t.id);
   }
 
@@ -749,7 +863,7 @@ window.PMIS_VERSION = '2.4';
     $('#kakaoWrap').hidden = !!doc; $('#formKakao').checked = false;
     $('#formBody').innerHTML = `<div class="form-grid">
       <label>문서구분<select name="doc_type" ${doc ? 'disabled' : ''}>${types.map((t) => `<option value="${t}" ${t === type ? 'selected' : ''}>${t === 'RFI' ? 'RFI (기술질의서)' : 'FCR (설계변경요청서)'}</option>`).join('')}</select></label>
-      <label>문서번호<input name="doc_number" class="text-input" required pattern="(RFI|FCR)-\\d{4}-\\d{3,4}" value="${esc(doc?.doc_number || nextNumber(type, S.docs, 'doc_number'))}"></label>
+      <label>문서번호 <span class="hint" id="keyHint"></span><input name="doc_number" class="text-input" required value="${esc(doc?.doc_number || `서리풀북-${type}-공종-${kstDate().replace(/-/g, '').slice(2)}`)}" placeholder="서리풀북-RFI-건축-260625-01"></label>
       <label class="full">제목<input name="title" class="text-input" required value="${esc(doc?.title || '')}" placeholder="예: C1구간 지하층 코어 벽체 개구부 변경 요청"></label>
       <label>공종<input name="discipline" class="text-input" list="discList" value="${esc(doc?.discipline || '')}"><datalist id="discList">${discOptions()}</datalist></label>
       <label>작업구간 (쉼표 구분)<input name="zones" class="text-input" value="${esc((doc?.zones || []).join(', '))}" placeholder="C1, C2"></label>
@@ -760,7 +874,9 @@ window.PMIS_VERSION = '2.4';
       ${recipientPicker(doc)}
       <p class="hint full">웹 등록은 사내 결재 완료 건만 진행하세요. 일반적으로는 결재 후 메일 발송(참조: ${esc(CFG.INBOUND_ADDRESS)})으로 자동 등록됩니다.</p></div>`;
     const typeSel = $('#formBody [name=doc_type]'); const numIn = $('#formBody [name=doc_number]');
-    typeSel.addEventListener('change', () => { if (!doc) numIn.value = nextNumber(typeSel.value, S.docs, 'doc_number'); });
+    const showKey = () => { const r = parseDocRef(numIn.value); $('#keyHint').textContent = r ? `→ ${r.key}${r.type !== typeSel.value ? ' (구분 불일치)' : ''}` : '→ 인식 불가'; };
+    numIn.addEventListener('input', showKey); showKey();
+    typeSel.addEventListener('change', () => { if (!doc) numIn.value = numIn.value.replace(/(RFI|FCR)/i, typeSel.value); showKey(); });
     $('#formDialog').showModal();
   }
 
@@ -814,12 +930,17 @@ window.PMIS_VERSION = '2.4';
     const groups = new Set([...manageCodes(), S.me.group_type, ...$$('input[name=grp]:checked', f).map((i) => i.value)]);
     $$('input[name=usr]:checked', f).forEach((i) => groups.add(i.dataset.g));
     const row = {
-      doc_number: fv('doc_number').toUpperCase(), title: fv('title'), discipline: fv('discipline') || null,
+      doc_number: fv('doc_number'), title: fv('title'), discipline: fv('discipline') || null,
       zones: splitList(fv('zones')), due_date: fv('due_date') || null, drawing_refs: fv('drawing_refs') || null,
       sharepoint_ref: fv('sharepoint_ref') || null, content: fv('content'),
       assigned_users: [...new Set([doc ? doc.created_by : S.me.id, ...$$('input[name=usr]:checked', f).map((i) => i.value)].filter(Boolean))],
       assigned_groups: [...groups],
     };
+    const ref = parseDocRef(row.doc_number);
+    if (!ref) throw new Error('문서번호를 인식할 수 없습니다. 예: 서리풀북-RFI-건축-260625-01');
+    if (ref.type !== type) throw new Error(`문서번호의 구분(${ref.type})과 문서구분(${type})이 다릅니다.`);
+    row.doc_key = ref.key;
+    if (!row.discipline && ref.disc) row.discipline = ref.disc;
     let saved;
     if (doc) {
       const { data, error } = await db.from('documents').update(row).eq('id', doc.id).select().single();

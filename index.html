@@ -8,7 +8,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%232563eb'/%3E%3Cpath d='M8 29V14l9-4v19M19 29V7l10 4v18' fill='white'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="css/style.css?v=2.4">
+<link rel="stylesheet" href="css/style.css?v=2.5">
 </head>
 <body>
 
@@ -155,12 +155,13 @@
           <div><button class="btn primary" type="submit">저장</button></div>
         </form>
         <details class="rules"><summary>메일 자동 등록 규칙</summary><ol>
-          <li>제목에 <b>[RFI-2026-001]</b> 또는 <b>[FCR-2026-008]</b> 형식의 문서번호를 넣고 <b>inbound@srp-pmis.kr</b> 를 참조(CC)에 추가합니다.</li>
-          <li>포스코이앤씨 최초 발송 시 본문에 <code>---PMIS_START---</code> ~ <code>---PMIS_END---</code> 양식을 포함하면 공종·구간·회신기한·도면이 자동 입력됩니다.</li>
-          <li>관계사 회신은 양식 없이 일반 회신 메일로 보내면 되며, 이전 메일 인용구는 자동 제거됩니다.</li>
+          <li>메일 제목에 문서번호를 넣고 <b>inbound@srp-pmis.kr</b> 를 참조(CC)에 추가합니다. 예: <b>서리풀북-RFI-건축-260625-01 제목</b>, <b>260831-01_서리풀북_RFI_건축_제목</b>, <b>서리풀북-FCR-건축-260825 제목</b></li>
+          <li>처음 보는 번호는 <b>관리자 등급</b>이 보낸 메일일 때 새 문서로 등록됩니다. 같은 날짜에 여러 건이면 날짜 뒤에 -01, -02 를 붙입니다.</li>
+          <li>회신(RE)·전달(FW) 메일도 제목의 번호로 같은 문서에 붙고, 메일 원본과 첨부파일 전체가 [첨부·원본] 탭에 보관됩니다.</li>
+          <li>참조가 빠진 메일은 받은 사람이 inbound@srp-pmis.kr 로 전달(FW)하면 됩니다.</li>
           <li>도면배포는 제목에 <b>[DWG-2026-001]</b> 을 넣고 협력사를 받는사람, inbound 를 참조로 발송합니다. 협력사가 그 메일에 전체회신하면 수령확인으로 기록됩니다.</li>
           <li>회신기한을 적지 않으면 발송일로부터 7일로 자동 설정됩니다.</li>
-          <li>사내 첨부파일은 저장되지 않습니다. 도면번호와 SharePoint 경로 참조값만 기록됩니다.</li></ol></details>
+          <li>문서 내용(공종·구간·내용요약·회신기한 등)은 관리자가 웹에서 수정합니다.</li></ol></details>
       </section>
     </div>
 
@@ -191,10 +192,12 @@
       <div class="detail-tabs" id="dTabs">
         <button class="active" data-tab="info" id="tbInfo">문서 정보</button>
         <button data-tab="reply" id="tbReply">회신 등록</button>
+        <button data-tab="files" id="tbFiles">첨부·원본</button>
         <button data-tab="log" data-posco hidden>알림 로그</button>
       </div>
       <div class="detail-tab-content" id="tab-info"></div>
       <div class="detail-tab-content" id="tab-reply" hidden></div>
+      <div class="detail-tab-content" id="tab-files" hidden></div>
       <div class="detail-tab-content" id="tab-log" hidden></div>
     </div>
   </div>
@@ -217,7 +220,7 @@
 <div class="toast" id="toast" role="status"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="js/config.js?v=2.4"></script>
-<script src="js/app.js?v=2.4"></script>
+<script src="js/config.js?v=2.5"></script>
+<script src="js/app.js?v=2.5"></script>
 </body>
 </html>
