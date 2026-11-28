@@ -1,5 +1,5 @@
-/* 서리풀 북측 RFI / FCR / 도면배포 PMIS — 프론트엔드 v2.8 (Vanilla JS + Supabase) */
-window.PMIS_VERSION = '2.8';
+/* 서리풀 북측 RFI / FCR / 도면배포 PMIS — 프론트엔드 v2.9 (Vanilla JS + Supabase) */
+window.PMIS_VERSION = '2.9';
 'use strict';
 (() => {
   const CFG = window.PMIS_CONFIG;
@@ -60,7 +60,7 @@ window.PMIS_VERSION = '2.8';
 
   /* ============================== 상태 ============================== */
   const S = {
-    me: null, menus: [], dir: new Map(), docs: [], replies: [], dwg: [],
+    me: null, menus: [], dir: new Map(), docs: [], replies: [], dwg: [], resp: {},
     view: 'all', tab: 'all', disc: '', zone: '', sort: 'updated', mine: false, overdue: false, q: '', page: 1,
     current: null, booted: false, booting: false, editing: null,
   };
@@ -271,13 +271,15 @@ window.PMIS_VERSION = '2.8';
       db.from('replies').select('id,document_id,action_label,created_at').order('created_at', { ascending: false }).limit(5000),
       can('DWG') ? db.from('drawing_transmittals').select('*, drawing_items(*), drawing_recipients(*)').order('distributed_at', { ascending: false }).limit(2000)
         : Promise.resolve({ data: [] }),
+      db.from('document_responses').select('*').order('company_name'),
     ];
-    const [docs, dir, reps, dwg] = await Promise.all(jobs);
+    const [docs, dir, reps, dwg, resp] = await Promise.all(jobs);
     if (docs.error) toast(friendlyError(docs.error), true);
     if (dwg.error) toast(friendlyError(dwg.error), true);
     S.docs = docs.data || [];
     S.dir = new Map((dir.data || []).map((u) => [u.id, u]));
     S.replies = reps.data || [];
+    S.resp = {}; (resp.data || []).forEach((r) => { (S.resp[r.document_id] ||= []).push(r); });
     S.dwg = (dwg.data || []).map((t) => ({ ...t, drawing_items: (t.drawing_items || []).sort((a, b) => a.seq - b.seq) }));
     $('#syncTime').textContent = `동기화 ${fmt(new Date())}`;
     render();
@@ -294,6 +296,7 @@ window.PMIS_VERSION = '2.8';
       .on('postgres_changes', { event: '*', schema: 'public', table: 'drawing_transmittals' }, reload)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'drawing_recipients' }, reload)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'mail_archives' }, reload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'document_responses' }, reload)
       .subscribe((status) => $('#rtDot').classList.toggle('on', status === 'SUBSCRIBED'));
   }
 
@@ -489,7 +492,7 @@ window.PMIS_VERSION = '2.8';
           <td class="topic-cell">${statusBadge(d.status)}<small>${esc(d.discipline || '공종 미지정')}</small></td>
           <td class="date-cell" data-label="발송일">${esc(d.sent_at || '-')}</td>
           <td class="date-cell" data-label="회신기한"><span class="${cls}" title="${esc(ddText)}">${esc(d.due_date || '-')}</span></td>
-          <td class="date-cell" data-label="최종 회신">${d.replied_at ? esc(d.replied_at) : '<span class="muted">미회신</span>'}</td>
+          <td class="date-cell" data-label="최종 회신">${d.replied_at ? esc(d.replied_at) : '<span class="muted">미회신</span>'}${respBadge(d)}</td>
           <td class="date-cell" data-label="소요일">${daysCell}</td>
           <td class="page-cell"><span class="open-page">열기<span class="ico" data-icon="open"></span></span></td></tr>`;
       }).join('')}</tbody></table>`;
@@ -752,6 +755,39 @@ window.PMIS_VERSION = '2.8';
     if (isPosco()) renderLogTab('document_id', doc.id);
   }
 
+  // 목록용: 업체별 회신 n/m
+  function respBadge(d) {
+    const rs = S.resp[d.id] || [];
+    if (rs.length < 2 && !rs.some((r) => !r.last_reply_at)) return '';
+    const done = rs.filter((r) => r.last_reply_at).length;
+    return `<div class="resp-count ${done === rs.length ? 'all' : ''}" title="${esc(rs.map((r) => `${r.company_name} ${r.last_reply_at || '대기'}`).join('\n'))}">회신 ${done}/${rs.length}</div>`;
+  }
+
+  // 상세: 업체별 회신 현황
+  function responsesSection(doc) {
+    const rs = S.resp[doc.id] || [];
+    const creatorGroup = S.dir.get(doc.created_by)?.group_type;
+    const companies = [...new Set(activeUsers().filter((u) => u.group_type !== creatorGroup).map((u) => u.company_name))]
+      .filter((c) => !rs.some((r) => r.company_name === c));
+    const row = (r) => {
+      const days = daysBetween(doc.sent_at, r.last_reply_at);
+      const late = r.last_reply_at && doc.due_date && r.last_reply_at > doc.due_date;
+      const dateIn = (name, v) => (isPosco() ? `<input type="date" class="resp-date" name="${name}" value="${esc(v || '')}">` : esc(v || '-'));
+      return `<tr data-rid="${r.id}">
+        <td><b>${esc(r.company_name)}</b><br>${r.group_type ? groupTag(r.group_type) : ''}</td>
+        <td>${dateIn('first_reply_at', r.first_reply_at)}</td>
+        <td>${dateIn('last_reply_at', r.last_reply_at)}${r.reply_count > 1 ? `<div class="hint">회신 ${r.reply_count}회</div>` : ''}</td>
+        <td class="c">${r.last_reply_at ? `<span class="${late ? 'over' : 'ok'}">${days}일</span>` : '<span class="muted">대기</span>'}</td>
+        ${isPosco() ? '<td class="c"><button class="icon-button sm" data-rdel title="삭제">×</button></td>' : ''}</tr>`;
+    };
+    return `<div class="info-section"><p class="info-label">업체별 회신 현황 (${rs.filter((r) => r.last_reply_at).length}/${rs.length})</p>
+      ${rs.length ? `<table class="resp-table"><thead><tr><th>업체</th><th>최초 회신</th><th>최종 회신</th><th class="c">소요</th>${isPosco() ? '<th></th>' : ''}</tr></thead>
+        <tbody>${rs.map(row).join('')}</tbody></table>` : '<p class="hint">회신 대상 업체가 없습니다. 메일 회신이 오면 자동으로 추가됩니다.</p>'}
+      ${isPosco() ? `<div class="resp-add"><input class="text-input" list="respCo" id="respCo" placeholder="업체 추가 (예: 해안건축)"><datalist id="respCo">${companies.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
+        <button class="btn sm" data-radd>추가</button></div>
+        <p class="hint">메일로 회신이 오면 업체별로 자동 기록됩니다. 과거 자료는 날짜를 직접 입력하세요. 소요일은 발송일부터 최종 회신까지입니다.</p>` : ''}</div>`;
+  }
+
   function renderDocInfo(doc) {
     const n = dday(doc.due_date);
     const assigned = (doc.assigned_users || []).map((id) => S.dir.get(id)).filter(Boolean);
@@ -775,6 +811,7 @@ window.PMIS_VERSION = '2.8';
       ${can('DWG') && relatedDwg.length ? `<div class="info-section"><p class="info-label">관련 도면배포 (${relatedDwg.length})</p>
         ${relatedDwg.map((t) => `<div><button class="doc-link" data-open-dwg="${t.id}">${esc(t.dist_number)}</button> ${esc(t.title)} <span class="hint">${fmt(t.distributed_at, false)}</span></div>`).join('')}</div>` : ''}
       <div class="notice" style="margin-bottom:18px">회신은 이 문서 메일에 <b>전체회신</b>(참조: ${esc(CFG.INBOUND_ADDRESS)} 유지)하면 자동으로 이력에 기록되고 원본 메일·첨부가 [첨부·원본] 탭에 보관됩니다. 참조가 빠진 메일은 ${esc(CFG.INBOUND_ADDRESS)} 로 전달(FW)하면 됩니다.</div>
+      ${responsesSection(doc)}
       <div class="info-section"><p class="info-label">원문 · 첨부 (사내 SharePoint)</p>
         ${doc.sharepoint_ref ? `<div class="sp-ref"><span>${esc(doc.sharepoint_ref)}</span><button data-copy="${esc(doc.sharepoint_ref)}">경로 복사</button></div>`
           : '<p class="hint">등록된 SharePoint 경로가 없습니다.</p>'}
@@ -804,7 +841,36 @@ window.PMIS_VERSION = '2.8';
     await loadAll(); refreshDoc(false);
   });
 
+  $('#tab-info').addEventListener('change', async (e) => {
+    const inp = e.target.closest('.resp-date'); if (!inp) return;
+    const tr = inp.closest('tr');
+    const patch = { [inp.name]: inp.value || null, source: 'MANUAL' };
+    const other = $(`[name=${inp.name === 'first_reply_at' ? 'last_reply_at' : 'first_reply_at'}]`, tr);
+    if (inp.name === 'last_reply_at' && inp.value && !other.value) patch.first_reply_at = inp.value;
+    if (inp.name === 'first_reply_at' && inp.value && !other.value) patch.last_reply_at = inp.value;
+    const f = patch.first_reply_at ?? other.value; const l = patch.last_reply_at ?? (inp.name === 'last_reply_at' ? inp.value : other.value);
+    if (f && l && f > l) { toast('최초 회신일이 최종 회신일보다 늦습니다.', true); return refreshDoc(false); }
+    const { error } = await db.from('document_responses').update(patch).eq('id', tr.dataset.rid);
+    if (error) return toast(friendlyError(error), true);
+    toast('회신일을 저장했습니다.'); await loadAll(); refreshDoc(false);
+  });
+
   $('#tab-info').addEventListener('click', async (e) => {
+    if (e.target.closest('[data-radd]')) {
+      const name = $('#respCo').value.trim(); if (!name) return toast('업체명을 입력하세요.', true);
+      const u = activeUsers().find((x) => x.company_name === name);
+      const { error } = await db.from('document_responses').insert({ document_id: S.current.id, company_name: name, group_type: u?.group_type || null, source: 'MANUAL' });
+      if (error) return toast(/duplicate|unique/i.test(error.message) ? '이미 있는 업체입니다.' : friendlyError(error), true);
+      await loadAll(); return refreshDoc(false);
+    }
+    const rdel = e.target.closest('[data-rdel]');
+    if (rdel) {
+      const tr = rdel.closest('tr');
+      if (!confirm(`${tr.querySelector('b').textContent} 을(를) 회신 대상에서 뺄까요?`)) return;
+      const { error } = await db.from('document_responses').delete().eq('id', tr.dataset.rid);
+      if (error) return toast(friendlyError(error), true);
+      await loadAll(); return refreshDoc(false);
+    }
     const c = e.target.closest('[data-copy]');
     if (c) { navigator.clipboard?.writeText(c.dataset.copy); return toast('SharePoint 경로를 복사했습니다.'); }
     const od = e.target.closest('[data-open-dwg]'); if (od) return openDwg(od.dataset.openDwg);
@@ -924,7 +990,7 @@ window.PMIS_VERSION = '2.8';
       <label>작업구간 (쉼표 구분)<input name="zones" class="text-input" value="${esc((doc?.zones || []).join(', '))}" placeholder="C1, C2"></label>
       <label>발송일<input name="sent_at" type="date" class="text-input" value="${esc(doc?.sent_at || kstDate())}"></label>
       <label>회신기한 (기본: 발송일+${DUE_DAYS}일)<input name="due_date" type="date" class="text-input" value="${esc(doc?.due_date || kstDate(DUE_DAYS))}"></label>
-      <label>최종 회신일 <span class="hint">과거 자료 입력용 · 메일 회신 시 자동 갱신</span><input name="replied_at" type="date" class="text-input" value="${esc(doc?.replied_at || '')}"></label>
+      <label>최종 회신일 <span class="hint">${doc && (S.resp[doc.id] || []).length ? '업체별 회신 현황에서 자동 계산' : '과거 자료 입력용 · 메일 회신 시 자동 갱신'}</span><input name="replied_at" type="date" class="text-input" value="${esc(doc?.replied_at || '')}" ${doc && (S.resp[doc.id] || []).length ? 'disabled' : ''}></label>
       <div class="hint" id="daysHint" style="align-self:end;padding-bottom:10px"></div>
       <label>관련도면<input name="drawing_refs" class="text-input" value="${esc(doc?.drawing_refs || '')}" placeholder="S-102, S-105"></label>
       <label class="full">사내 SharePoint 경로<input name="sharepoint_ref" class="text-input" value="${esc(doc?.sharepoint_ref || '')}" placeholder="BIM주간회의자료/FCR_008"></label>
@@ -999,7 +1065,8 @@ window.PMIS_VERSION = '2.8';
     const row = {
       doc_number: fv('doc_number'), title: fv('title'), discipline: fv('discipline') || null,
       zones: splitList(fv('zones')), due_date: fv('due_date') || null, drawing_refs: fv('drawing_refs') || null,
-      sent_at: fv('sent_at') || null, replied_at: fv('replied_at') || null,
+      sent_at: fv('sent_at') || null,
+      ...($('#formBody [name=replied_at]').disabled ? {} : { replied_at: fv('replied_at') || null }),
       sharepoint_ref: fv('sharepoint_ref') || null, content: fv('content'),
       assigned_users: [...new Set([doc ? doc.created_by : S.me.id, ...$$('input[name=usr]:checked', f).map((i) => i.value)].filter(Boolean))],
       assigned_groups: [...groups],

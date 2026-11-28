@@ -286,3 +286,15 @@ dialog::backdrop{background:#1e34565c;backdrop-filter:blur(4px)}
   .records-table td.date-cell{display:inline-block;width:auto;margin:8px 14px 0 0;padding:0!important;font-size:13px}
   .records-table td.date-cell::before{content:attr(data-label) " ";color:#9aa5b5;font-size:12px}
 }
+
+/* ---------- v2.9: 업체별 회신 ---------- */
+.resp-count{font-size:11px;color:#b77929;margin-top:3px}.resp-count.all{color:#3f8758}
+.resp-table{width:100%;border-collapse:collapse;font-size:13px}
+.resp-table th{font-size:11px;color:#8a97ab;font-weight:600;text-align:left;padding:6px 4px;border-bottom:1px solid #e8edf4}
+.resp-table td{padding:8px 4px;border-bottom:1px solid #eef2f8;vertical-align:middle;color:#334761}
+.resp-table .c{text-align:center}.resp-table .over{color:#c2463f;font-weight:700}.resp-table .ok{color:#3f8758;font-weight:700}.resp-table .muted{color:#9aa5b5}
+.resp-table .tag{margin-top:3px}
+.resp-date{border:1px solid #dce5f2;border-radius:6px;padding:3px 2px 3px 5px;font-size:12px;width:112px}
+.resp-table th,.resp-table td.c{white-space:nowrap}.resp-table td:first-child{min-width:70px}
+.resp-add{display:flex;gap:6px;margin:10px 0 6px}.resp-add .text-input{height:32px;padding:4px 8px}
+.icon-button.sm{width:24px;height:24px;font-size:16px;padding:2px}
