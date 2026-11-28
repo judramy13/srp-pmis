@@ -340,3 +340,23 @@ dialog::backdrop{background:#1e34565c;backdrop-filter:blur(4px)}
   .matrix{font-size:13px}
   .seg button{padding:7px 10px}
 }
+
+/* ---------- v3.3 수령 업체 미리보기 (마우스 올리기) ---------- */
+.matrix .mx-hit button.mx-all{color:#16a34a}.matrix .mx-hit button.mx-some{color:#f59e0b}.matrix .mx-hit button.mx-none{color:#2f63c4}.matrix .mx-hit button.mx-na{color:#9aa8bd}
+.matrix .mx-col em{display:block;font-style:normal;font-size:11px;font-weight:700;margin-top:2px}
+.matrix .mx-col em.mx-all{color:#16a34a}.matrix .mx-col em.mx-some{color:#d97706}.matrix .mx-col em.mx-none{color:#2f63c4}.matrix .mx-col em.mx-na{color:#9aa8bd}
+.mx-legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:8px}.mx-legend b{font-size:14px;margin-right:3px}
+.mx-legend .mx-all{color:#16a34a}.mx-legend .mx-some{color:#f59e0b}.mx-legend .mx-none{color:#2f63c4}
+.rcpt-hover{cursor:default}
+.rcpt-pop{position:fixed;z-index:1000;width:300px;max-width:calc(100vw - 16px);background:#fff;border:1px solid #d9e2ef;border-radius:12px;box-shadow:0 12px 32px rgba(24,43,75,.18);padding:12px 14px;font-size:14px;pointer-events:none}
+.rcpt-pop .pop-head{display:flex;justify-content:space-between;align-items:center;color:#2f63c4}.rcpt-pop .pop-head span{font-size:12px;font-weight:700;color:#4a5f80;background:#f0f4fa;padding:2px 8px;border-radius:9px}
+.rcpt-pop .pop-title{color:#334761;font-weight:600;margin:4px 0 8px;line-height:1.4}
+.rcpt-pop .pop-note{font-size:12px;color:#b45309;background:#fff7ec;border-radius:6px;padding:5px 8px;margin-bottom:8px}
+.rcpt-pop .pop-list{max-height:260px;overflow:auto}
+.rcpt-pop .pop-row{display:flex;align-items:center;gap:9px;padding:6px 0;border-top:1px solid #f0f3f8}
+.rcpt-pop .pop-av{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;color:#fff;background:#94a3b8}
+.rcpt-pop .pop-row.ok .pop-av{background:#16a34a}
+.rcpt-pop .pop-co{flex:1;min-width:0;color:#25344b;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rcpt-pop .pop-co small{display:block;font-weight:400;color:#8a97ab;font-size:12px}
+.rcpt-pop .pop-st{flex:none;font-size:12px;font-weight:700;color:#16a34a}.rcpt-pop .pop-row.wait .pop-st{color:#d97706}
+@media (hover:none){.rcpt-hover{cursor:pointer;text-decoration:underline dotted}.rcpt-pop{pointer-events:auto}}

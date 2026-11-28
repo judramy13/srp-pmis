@@ -515,7 +515,7 @@ window.PMIS_VERSION = '3.0';
         const st = rcptStat(t); const mine = myRcpt(t);
         const badge = isPartner()
           ? (mine?.received_at ? '<span class="status st-Closed">수령완료</span>' : '<span class="status st-Issued">수령 대기</span>')
-          : `<span class="status ${st.total && st.done === st.total ? 'st-Closed' : 'st-Issued'}">수령 ${st.done}/${st.total}</span>`;
+          : `<span class="status rcpt-hover ${st.total && st.done === st.total ? 'st-Closed' : 'st-Issued'}" data-rcpt="${t.id}">수령 ${st.done}/${st.total}</span>`;
         const cos = (t.drawing_recipients || []).map((r) => `${r.company_name}${r.received_at ? ' ✓' : ''}`).join(', ');
         const items = t.drawing_items || [];
         const discs = [...new Set(items.map((i) => i.discipline).filter(Boolean))];
@@ -833,7 +833,7 @@ window.PMIS_VERSION = '3.0';
           <strong>${esc(userName(x.author_id))}</strong>${groupTag(x.author_group)}
           <span class="tag gray">${x.source_channel === 'EMAIL' ? '메일 회신' : '웹 회신'}</span><span class="when">${fmt(x.created_at)}</span></div>
         <div class="msg-body">${esc(x.content)}${x.source_channel === 'EMAIL' ? ' <button class="doc-link small" data-goto-files>원본 메일 보기</button>' : ''}</div>
-        ${x.drawing_refs || x.kakao_notified ? `<div class="msg-foot">${x.drawing_refs ? `<span>관련도면 ${esc(x.drawing_refs)}</span>` : ''}${x.kakao_notified ? '<span>카카오 알림 발송됨</span>' : ''}</div>` : ''}
+        ${x.drawing_refs ? `<div class="msg-foot"><span>관련도면 ${esc(x.drawing_refs)}</span></div>` : ''}
       </article>`).join('');
 
     renderDocInfo(doc);
@@ -1117,6 +1117,45 @@ window.PMIS_VERSION = '3.0';
   }
   const shortDate = (ts) => { const d = new Date(ts); const p = (n) => String(n).padStart(2, '0'); return `${String(d.getFullYear()).slice(2)}/${p(d.getMonth() + 1)}/${p(d.getDate())}`; };
 
+  // 수령 상태 색: 전부 수령 / 일부 / 수령 전
+  const rcptClass = (t) => { const st = rcptStat(t); return !st.total ? 'mx-na' : st.done === st.total ? 'mx-all' : st.done ? 'mx-some' : 'mx-none'; };
+  const VIA_LABEL = { WEB: 'PMIS', EMAIL: '메일 회신', MAIL_LINK: '메일 버튼' };
+  function rcptPopHtml(t, note) {
+    const rs = [...(t.drawing_recipients || [])].sort((a, b) => (!!b.received_at - !!a.received_at) || a.company_name.localeCompare(b.company_name, 'ko'));
+    const st = rcptStat(t);
+    const person = (id) => { const u = S.dir.get(id); return u ? u.name : ''; };
+    return `<div class="pop-head"><b>${esc(t.dist_number)}</b><span>수령 ${st.done}/${st.total}</span></div>
+      <div class="pop-title">${esc(t.title)}</div>
+      ${note ? `<div class="pop-note">이 도면 비고: ${esc(note)}</div>` : ''}
+      <div class="pop-list">${rs.map((r) => `<div class="pop-row ${r.received_at ? 'ok' : 'wait'}">
+          <span class="pop-av">${esc(r.company_name.replace(/^\(?주\)?\s*|^㈜\s*/, '').slice(0, 1))}</span>
+          <span class="pop-co">${esc(r.company_name)}${r.received_at && r.received_by ? `<small>${esc(person(r.received_by))}${r.received_via ? ` · ${VIA_LABEL[r.received_via] || ''}` : ''}</small>` : ''}</span>
+          <span class="pop-st">${r.received_at ? `✓ ${fmt(r.received_at, false).slice(5)}` : '대기'}</span></div>`).join('') || '<div class="hint">배포 협력사가 없습니다.</div>'}</div>`;
+  }
+  const rcptPop = document.createElement('div'); rcptPop.className = 'rcpt-pop'; rcptPop.hidden = true; document.body.appendChild(rcptPop);
+  let popFor = null;
+  function showRcptPop(el) {
+    const t = S.dwg.find((x) => x.id === el.dataset.rcpt); if (!t) return;
+    popFor = el; rcptPop.innerHTML = rcptPopHtml(t, el.dataset.note); rcptPop.hidden = false;
+    const r = el.getBoundingClientRect(); const w = rcptPop.offsetWidth; const h = rcptPop.offsetHeight;
+    let left = r.left + r.width / 2 - w / 2; left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+    let top = r.bottom + 8; if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 8);
+    rcptPop.style.left = `${left}px`; rcptPop.style.top = `${top}px`;
+  }
+  const hideRcptPop = () => { rcptPop.hidden = true; popFor = null; };
+  if (window.matchMedia('(hover: hover)').matches) {
+    $('#tableWrap').addEventListener('mouseover', (e) => { const el = e.target.closest('[data-rcpt]'); if (el && el !== popFor) showRcptPop(el); });
+    $('#tableWrap').addEventListener('mouseout', (e) => { const el = e.target.closest('[data-rcpt]'); if (el && !el.contains(e.relatedTarget)) hideRcptPop(); });
+  } else {
+    // 터치 화면: 수령 배지를 누르면 목록, 한 번 더 누르면 닫힘 (●·날짜는 그대로 배포건 열기)
+    $('#tableWrap').addEventListener('click', (e) => {
+      const el = e.target.closest('.rcpt-hover[data-rcpt]'); if (!el) return;
+      e.stopPropagation(); if (popFor === el) hideRcptPop(); else showRcptPop(el);
+    }, true);
+    document.addEventListener('click', (e) => { if (popFor && !e.target.closest('.rcpt-hover')) hideRcptPop(); });
+  }
+  window.addEventListener('scroll', hideRcptPop, true);
+
   function renderDwgMatrix(list) {
     const { cols, rows } = drawingMatrix(list);
     $('#resultCount').textContent = rows.length;
@@ -1128,11 +1167,14 @@ window.PMIS_VERSION = '3.0';
       lastDisc = r.disc;
       return `${grp}<tr><td class="mx-no">${esc(r.no)}</td><td class="mx-title">${esc(r.title || '-')}</td>
         <td class="mx-cnt">${r.hits.size}</td><td class="mx-last">${last ? shortDate(last.distributed_at) : '-'}</td>
-        ${cols.map((t) => (r.hits.has(t.id) ? `<td class="mx-hit"><button data-open-dwg="${t.id}" title="${esc(`${t.dist_number} ${t.title}${r.hits.get(t.id).note ? ` · ${r.hits.get(t.id).note}` : ''}`)}">●</button></td>` : '<td></td>')).join('')}</tr>`;
+        ${cols.map((t) => (r.hits.has(t.id) ? `<td class="mx-hit"><button class="${rcptClass(t)}" data-open-dwg="${t.id}" data-rcpt="${t.id}" data-note="${esc(r.hits.get(t.id).note || '')}" aria-label="${esc(t.dist_number)}">●</button></td>` : '<td></td>')).join('')}</tr>`;
     }).join('');
     $('#tableWrap').innerHTML = `<div class="matrix-wrap"><table class="matrix"><thead><tr><th class="mx-no">도면번호</th><th class="mx-title">도면명</th><th>횟수</th><th>최근</th>
-      ${cols.map((t) => `<th class="mx-col"><button data-open-dwg="${t.id}" title="${esc(t.title)}">${shortDate(t.distributed_at)}<small>${esc(t.dist_number.replace(/^DWG-/, ''))}</small></button></th>`).join('')}</tr></thead>
-      <tbody>${body}</tbody></table></div><p class="hint" style="margin-top:8px">● 또는 날짜를 누르면 그 배포건(메일·첨부·수령현황)이 열립니다.</p>`;
+      ${cols.map((t) => { const st = rcptStat(t);
+        return `<th class="mx-col"><button data-open-dwg="${t.id}" data-rcpt="${t.id}">${shortDate(t.distributed_at)}<small>${esc(t.dist_number.replace(/^DWG-/, ''))}</small><em class="${rcptClass(t)}">수령 ${st.done}/${st.total}</em></button></th>`; }).join('')}</tr></thead>
+      <tbody>${body}</tbody></table></div>
+      <p class="hint mx-legend"><span><b class="mx-all">●</b> 전 협력사 수령</span><span><b class="mx-some">●</b> 일부 수령</span><span><b class="mx-none">●</b> 수령 전</span>
+        <span>마우스를 올리면 수령 업체가, 누르면 배포건이 열립니다.</span></p>`;
   }
 
   async function exportDwgExcel(list) {
@@ -1269,7 +1311,6 @@ window.PMIS_VERSION = '3.0';
     const type = doc?.doc_type || types[0];
     $('#formTitle').textContent = doc ? '문서 정보 수정' : 'RFI / FCR 신규 등록';
     $('#formSubmit').textContent = doc ? '저장' : '등록';
-    $('#kakaoWrap').hidden = !!doc; $('#formKakao').checked = false;
     $('#formBody').innerHTML = `<div class="form-grid">
       <label>문서구분<select name="doc_type" ${doc ? 'disabled' : ''}>${types.map((t) => `<option value="${t}" ${t === type ? 'selected' : ''}>${t === 'RFI' ? 'RFI (기술질의서)' : 'FCR (설계변경요청서)'}</option>`).join('')}</select></label>
       <label>문서번호 <span class="hint" id="keyHint"></span><input name="doc_number" class="text-input" required value="${esc(doc?.doc_number || `서리풀북-${type}-공종-${kstDate().replace(/-/g, '').slice(2)}`)}" placeholder="서리풀북-RFI-건축-260625-01"></label>
@@ -1314,7 +1355,6 @@ window.PMIS_VERSION = '3.0';
     S.editing = { kind: 'dwg', t };
     $('#formTitle').textContent = t ? '도면배포 수정' : '도면배포 등록 (메일로 못 보낸 건)';
     $('#formSubmit').textContent = t ? '저장' : '배포 등록';
-    $('#kakaoWrap').hidden = false; $('#formKakao').checked = false;
     const lines = (t?.drawing_items || []).map((i) => [i.drawing_no, i.drawing_title || '', i.discipline || '', i.note || ''].join(' | ')).join('\n');
     const companies = (t?.drawing_recipients || []).map((r) => r.company_name);
     const selected = activeUsers().filter((u) => receiverUser(u) && companies.includes(u.company_name)).map((u) => u.id);
@@ -1404,7 +1444,7 @@ window.PMIS_VERSION = '3.0';
       Object.assign(row, { doc_type: type, created_by: S.me.id, source_channel: 'WEB', status: type === 'RFI' ? 'Issued' : 'CM_Review' });
       const { data, error } = await db.from('documents').insert(row).select().single();
       if (error) throw error; saved = data;
-      notifyServer({ document_id: saved.id, kakao: $('#formKakao').checked });
+      notifyServer({ document_id: saved.id });
     }
     $('#formDialog').close(); toast(doc ? '저장되었습니다.' : '등록되었습니다.');
     await loadAll(); openDetail(saved.id);
@@ -1456,7 +1496,7 @@ window.PMIS_VERSION = '3.0';
     }
     if (newCompanies.length) {
       const ids = picked.filter((i) => newCompanies.includes(i.dataset.co)).map((i) => i.value);
-      notifyServer({ transmittal_id: id, event: t ? 'redistribute' : 'distribute', recipient_ids: ids, kakao: $('#formKakao').checked });
+      notifyServer({ transmittal_id: id, event: t ? 'redistribute' : 'distribute', recipient_ids: ids });
     }
     $('#formDialog').close(); toast(t ? '저장되었습니다.' : '배포 등록되었습니다.');
     await loadAll(); openDwg(id);
@@ -1497,7 +1537,6 @@ window.PMIS_VERSION = '3.0';
       <td><input class="cell" name="phone_number" value="${esc(u.phone_number || '')}" ${dis} placeholder="010-"></td>
       ${['RFI', 'FCR', 'DWG'].map((m) => `<td class="c"><input type="checkbox" name="menu" value="${m}" ${menus.includes(m) ? 'checked' : ''} ${ed && u.role !== 'super' ? '' : 'disabled'}></td>`).join('')}
       <td class="c"><input type="checkbox" name="notify_email" ${u.notify_email ? 'checked' : ''} ${dis}></td>
-      <td class="c"><input type="checkbox" name="notify_kakao" ${u.notify_kakao ? 'checked' : ''} ${dis}></td>
       <td class="c"><input type="checkbox" name="is_active" ${u.is_active ? 'checked' : ''} ${ed && !self && u.role !== 'super' ? '' : 'disabled'}></td>
       <td class="status-cell">${AUTH_STATUS[u.id] ? `<span class="tag green" title="마지막 로그인 ${fmt(AUTH_STATUS[u.id])}">사용중</span>`
         : u.invited_at ? `<span class="tag orange" title="초대 ${fmt(u.invited_at)}">초대됨</span>` : '<span class="tag">미초대</span>'}
@@ -1516,7 +1555,6 @@ window.PMIS_VERSION = '3.0';
       <td><input class="cell" name="phone_number" placeholder="010-"></td>
       ${['RFI', 'FCR', 'DWG'].map((m) => `<td class="c"><input type="checkbox" name="menu" value="${m}" ${(DEFAULT_MENUS[g] || []).includes(m) ? 'checked' : ''}></td>`).join('')}
       <td class="c"><input type="checkbox" name="notify_email" checked></td>
-      <td class="c"><input type="checkbox" name="notify_kakao"></td>
       <td class="c"><input type="checkbox" name="is_active" checked></td>
       <td colspan="2"><button class="btn primary sm" data-add>추가</button></td></tr>`;
   }
@@ -1527,7 +1565,7 @@ window.PMIS_VERSION = '3.0';
     $('#usersTable').innerHTML = `<div class="user-grid-wrap"><table class="user-grid"><thead><tr>
       <th>이름</th><th>이메일</th><th>회사</th><th>그룹</th><th>권한등급</th><th>휴대전화</th>
       ${['RFI', 'FCR', 'DWG'].map((m) => `<th class="c">${MENU_SHORT[m]}</th>`).join('')}
-      <th class="c">메일알림</th><th class="c">카카오</th><th class="c">활성</th><th>초대·사용</th><th class="c">삭제</th></tr></thead>
+      <th class="c">메일알림</th><th class="c">활성</th><th>초대·사용</th><th class="c">삭제</th></tr></thead>
       <tbody>${list.map(userRow).join('')}${newRow()}</tbody></table></div>
       <p class="hint pad-x">칸을 고치면 바로 저장됩니다. 그룹을 바꾸면 메뉴 권한이 그룹 기본값으로 바뀝니다. 그룹별 권한은 [그룹·권한 관리]에서 정합니다. 관리자 지정은 최고관리자만 할 수 있습니다.</p>`;
   }
@@ -1575,7 +1613,7 @@ window.PMIS_VERSION = '3.0';
       const row = {
         name: v('name').value.trim(), email: v('email').value.trim().toLowerCase(), company_name: v('company_name').value.trim(),
         group_type: v('group_type').value, role: v('role').value, phone_number: v('phone_number').value.trim() || null,
-        menu_perms: rowMenus(tr), notify_email: v('notify_email').checked, notify_kakao: v('notify_kakao').checked, is_active: v('is_active').checked,
+        menu_perms: rowMenus(tr), notify_email: v('notify_email').checked, is_active: v('is_active').checked,
       };
       if (!row.name || !row.email || !row.company_name) return toast('이름·이메일·회사명을 입력하세요.', true);
       const btn = e.target.closest('[data-add]'); btn.disabled = true;
@@ -1710,11 +1748,11 @@ window.PMIS_VERSION = '3.0';
     const me = S.me;
     $('#profileBox').innerHTML = `<b>${esc(me.name)}</b> · ${esc(me.email)}<br>${esc(me.company_name)} · ${GROUPS[me.group_type]} · ${ROLES[me.role] || '일반사용자'}
       <br>메뉴: ${S.menus.map((m) => MENUS[m]).join(', ') || '없음'}`;
-    $('#sEmail').checked = me.notify_email; $('#sKakao').checked = me.notify_kakao; $('#sPhone').value = me.phone_number || '';
+    $('#sEmail').checked = me.notify_email; $('#sPhone').value = me.phone_number || '';
   }
   $('#settingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const { error } = await db.rpc('update_my_notify', { p_email: $('#sEmail').checked, p_kakao: $('#sKakao').checked, p_phone: $('#sPhone').value });
+    const { error } = await db.rpc('update_my_notify', { p_email: $('#sEmail').checked, p_kakao: false, p_phone: $('#sPhone').value });
     if (error) return toast(friendlyError(error), true);
     const { data } = await db.rpc('my_profile'); applyProfile(data[0]);
     toast('알림 설정을 저장했습니다.');

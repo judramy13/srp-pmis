@@ -8,7 +8,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%232563eb'/%3E%3Cpath d='M8 29V14l9-4v19M19 29V7l10 4v18' fill='white'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="css/style.css?v=3.2">
+<link rel="stylesheet" href="css/style.css?v=3.4">
 </head>
 <body>
 
@@ -149,13 +149,12 @@
     <!-- 알림 설정 -->
     <div id="settingsView" hidden>
       <div class="page-heading"><div><div class="eyebrow">NOTIFICATION</div><h1>내 알림 설정</h1>
-        <p>이메일 알림은 noreply@srp-pmis.kr 에서 발송되며, 카카오 알림톡은 선택입니다.</p></div></div>
+        <p>알림은 noreply@srp-pmis.kr 에서 이메일로만 발송됩니다.</p></div></div>
       <section class="content-panel pad">
         <form id="settingsForm" class="form-grid one">
           <div class="profile-box" id="profileBox"></div>
           <label class="switch"><input type="checkbox" id="sEmail"><span>이메일 알림 받기 (신규 등록 · 회신 · 배포)</span></label>
-          <label class="switch"><input type="checkbox" id="sKakao"><span>카카오톡 알림톡 받기 (메일 자동 등록 건)</span></label>
-          <label>휴대전화 (알림톡 수신)<input id="sPhone" class="text-input" placeholder="010-0000-0000"></label>
+          <label>휴대전화 (연락처)<input id="sPhone" class="text-input" placeholder="010-0000-0000"></label>
           <div><button class="btn primary" type="submit">저장</button></div>
         </form>
         <details class="rules"><summary>메일 자동 등록 규칙</summary><ol>
@@ -213,7 +212,6 @@
     <div class="form-head"><h2 id="formTitle">신규 등록</h2><button type="button" class="icon-button" data-close>×</button></div>
     <div class="form-body" id="formBody"></div>
     <div class="form-foot">
-      <label class="check-label big" id="kakaoWrap"><input type="checkbox" id="formKakao">카카오톡 알림 동시 발송</label>
       <div><button type="button" class="btn" data-close>취소</button> <button class="btn primary" type="submit" id="formSubmit">등록</button></div>
     </div>
   </form>
@@ -229,7 +227,7 @@
 <div class="toast" id="toast" role="status"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="js/config.js?v=3.2"></script>
-<script src="js/app.js?v=3.2"></script>
+<script src="js/config.js?v=3.4"></script>
+<script src="js/app.js?v=3.4"></script>
 </body>
 </html>
