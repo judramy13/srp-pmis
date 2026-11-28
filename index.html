@@ -8,7 +8,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%232563eb'/%3E%3Cpath d='M8 29V14l9-4v19M19 29V7l10 4v18' fill='white'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="css/style.css?v=2.3">
+<link rel="stylesheet" href="css/style.css?v=2.4">
 </head>
 <body>
 
@@ -117,7 +117,7 @@
     <!-- 사용자 관리 -->
     <div id="usersView" hidden>
       <div class="page-heading"><div><div class="eyebrow">ACCESS CONTROL</div><h1>사용자 · 권한 관리</h1>
-        <p>표에서 바로 수정하면 저장됩니다. 등록된 이메일만 로그인·메일 자동등록이 가능합니다. 권한등급: 최고관리자 · 관리자 · 일반사용자</p></div>
+        <p>표에서 바로 수정하면 저장됩니다. 등록된 이메일만 로그인·메일 자동등록이 가능합니다. 권한등급: 최고관리자 · 관리자(문서 등록·상태관리·사용자 관리) · 일반사용자(열람·메일 회신)</p></div>
         <div class="heading-actions"><button class="btn primary" id="addUserBtn" type="button"><span class="ico" data-icon="plus"></span>사용자 추가</button></div></div>
       <section class="content-panel">
         <div class="filterbar"><div class="filters">
@@ -136,9 +136,8 @@
           <p><b>기본 메뉴</b> 이 그룹에 새 사용자를 넣을 때 기본으로 체크되는 메뉴. 기존 사용자에게도 적용하려면 [적용]을 누릅니다. (사용자별 조정은 사용자 관리에서)</p>
           <p><b>RFI 열람</b> 전체 = 모든 RFI / 지정된 건 = 이 그룹이나 본인이 수신·참조된 건 / 같은 회사 지정 건 = 같은 회사 사람이 지정된 건. FCR은 메뉴가 있으면 전체 열람입니다.</p>
           <p><b>도면배포 열람</b> 전체 = 모든 배포 / 자사 수신 건 = 자기 회사가 배포 대상인 건만.</p>
-          <p><b>등록·상태관리</b> RFI·FCR·도면배포 등록(메일·웹), 상태 변경, 협력사 배포, 모든 문서 열람. 신중히 부여하세요.</p>
-          <p><b>웹 회신 가능</b> 웹에서 남길 수 있는 회신 종류. 설계회신 → RFI [회신완료], 감리회신 → FCR [감리승인완료]로 자동 전환됩니다.</p>
-          <p><b>메일 회신 시 구분</b> 이 그룹 사용자가 메일로 회신하면 스레드에 이 이름으로 기록됩니다.</p>
+          <p><b>등록·상태관리</b> 그룹과 관계없이 <b>관리자 등급 이상</b>이 합니다 (사용자 관리에서 지정). 관리자는 모든 문서를 보고, 메일·웹으로 RFI·FCR·도면배포를 등록하고 상태를 바꿉니다.</p>
+          <p><b>회신</b> 회신은 메일로만 받습니다. 관계사가 전체회신하면 이력에 자동 기록되고 RFI는 [회신완료], FCR은 [감리승인완료]로 바뀝니다.</p>
           <p><b>도면 수령확인</b> 도면배포 대상 회사가 될 수 있고, 배포 메일 회신이나 [수령확인] 버튼으로 수령 처리합니다.</p>
         </div></section>
     </div>
@@ -218,7 +217,7 @@
 <div class="toast" id="toast" role="status"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="js/config.js?v=2.3"></script>
-<script src="js/app.js?v=2.3"></script>
+<script src="js/config.js?v=2.4"></script>
+<script src="js/app.js?v=2.4"></script>
 </body>
 </html>

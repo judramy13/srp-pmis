@@ -245,7 +245,7 @@ dialog::backdrop{background:#1e34565c;backdrop-filter:blur(4px)}
 .pad-x{padding:12px 20px 16px}
 
 /* ---------- v2.3: 그룹·권한 관리 ---------- */
-.group-grid{min-width:1400px}
+.group-grid{min-width:1000px}
 .group-grid select{max-width:130px}
 .color-blue{color:#2f63c4}.color-purple{color:#7c64ad}.color-teal{color:#2f8577}.color-orange{color:#a7732f}.color-green{color:#3f8758}.color-red{color:#c2463f}
 .group-grid th{text-align:center;vertical-align:middle;line-height:1.35}
