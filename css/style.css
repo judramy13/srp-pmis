@@ -267,3 +267,6 @@ dialog::backdrop{background:#1e34565c;backdrop-filter:blur(4px)}
 .att{border:1px solid #cfdcf1;background:#f6f9ff;color:#2f63c4;border-radius:7px;padding:6px 10px;font-size:13px;text-align:left;overflow-wrap:anywhere}
 .att:hover{background:#eaf1ff}.att small{color:#8a97ab;margin-left:4px}
 .doc-link.small{font-size:12px;margin-left:6px}
+
+.status-cell{white-space:nowrap}.status-cell .btn{margin-left:4px}
+.user-grid{min-width:1320px}

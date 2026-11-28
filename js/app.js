@@ -1,8 +1,12 @@
-/* 서리풀 북측 RFI / FCR / 도면배포 PMIS — 프론트엔드 v2.5 (Vanilla JS + Supabase) */
-window.PMIS_VERSION = '2.5';
+/* 서리풀 북측 RFI / FCR / 도면배포 PMIS — 프론트엔드 v2.6 (Vanilla JS + Supabase) */
+window.PMIS_VERSION = '2.6';
 'use strict';
 (() => {
   const CFG = window.PMIS_CONFIG;
+  // 초대·비밀번호 재설정 링크로 들어왔는지 (Supabase 가 주소를 지우기 전에 확인)
+  const AUTH_HASH = location.hash;
+  const LINK_TYPE = (AUTH_HASH.match(/type=(invite|recovery|signup|magiclink)/) || [])[1] || '';
+  const LINK_ERROR = /error_code=([a-z_]+)/.exec(AUTH_HASH)?.[1] || '';
   const db = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
   });
@@ -146,6 +150,17 @@ window.PMIS_VERSION = '2.5';
     return m;
   }
 
+  async function inviteServer(userId) {
+    const { data: { session } } = await db.auth.getSession();
+    const r = await fetch(CFG.NOTIFY_ENDPOINT.replace(/\/notify$/, '/invite'), {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+      body: JSON.stringify({ user_id: userId }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || r.status);
+    return j;
+  }
+
   async function notifyServer(body) {
     if (!CFG.NOTIFY_ENDPOINT) return;
     try {
@@ -162,6 +177,15 @@ window.PMIS_VERSION = '2.5';
   }
 
   /* ============================== 인증 ============================== */
+  function showPwSetup(type) {
+    S.pwSetup = true;
+    $('#newPwMsg').innerHTML = type === 'invite'
+      ? '<b>서리풀 PMIS에 오신 것을 환영합니다.</b><br>앞으로 로그인할 때 쓸 비밀번호를 정해 주세요. (8자 이상)'
+      : '새 비밀번호를 정해 주세요. (8자 이상)';
+    $('#newPwBtn').textContent = type === 'invite' ? '비밀번호 설정하고 시작하기' : '비밀번호 변경';
+    showAuth('newpw');
+  }
+
   function showAuth(mode = 'login') {
     $('#app').hidden = true; $('#authScreen').hidden = false;
     $('#loginForm').hidden = mode !== 'login';
@@ -189,9 +213,11 @@ window.PMIS_VERSION = '2.5';
   });
   $('#newPwForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if ($('#newPw').value !== $('#newPw2').value) return toast('두 비밀번호가 다릅니다.', true);
     const { error } = await db.auth.updateUser({ password: $('#newPw').value });
     if (error) return toast(friendlyError(error), true);
-    toast('비밀번호가 변경되었습니다.');
+    toast('비밀번호가 설정되었습니다.');
+    S.pwSetup = false; history.replaceState(null, '', location.pathname);
     const { data: { session } } = await db.auth.getSession(); boot(session);
   });
   const logout = async () => { await db.auth.signOut(); location.hash = ''; location.reload(); };
@@ -199,7 +225,7 @@ window.PMIS_VERSION = '2.5';
   $('#logoutUnreg').addEventListener('click', logout);
 
   db.auth.onAuthStateChange((event, session) => {
-    if (event === 'PASSWORD_RECOVERY') return showAuth('newpw');
+    if (event === 'PASSWORD_RECOVERY') { S.pwSetup = true; return showPwSetup('recovery'); }
     if (event === 'SIGNED_IN' && session && !S.booted) setTimeout(() => boot(session), 0);
     if (event === 'SIGNED_OUT') { S.booted = false; showAuth('login'); }
   });
@@ -215,7 +241,7 @@ window.PMIS_VERSION = '2.5';
   }
 
   async function boot(session) {
-    if (!session || S.booted || S.booting) return;
+    if (!session || S.booted || S.booting || S.pwSetup) return;
     S.booting = true;
     const { data, error } = await db.rpc('my_profile');
     const me = data && data[0];
@@ -998,12 +1024,16 @@ window.PMIS_VERSION = '2.5';
 
   /* ============================== 사용자 관리 (표에서 바로 편집) ============================== */
   let USERS = [];
+  let AUTH_STATUS = {};   // user_id → 마지막 로그인
   const MENU_SHORT = { RFI: 'RFI', FCR: 'FCR', DWG: '도면배포' };
   async function loadUsers() {
     const { data, error } = await db.from('users').select('*').is('deleted_at', null)
       .order('group_type').order('company_name').order('name');
     if (error) return toast(friendlyError(error), true);
-    USERS = data; renderUsers();
+    USERS = data;
+    const st = await db.rpc('admin_auth_status');
+    AUTH_STATUS = Object.fromEntries((st.data || []).filter((r) => r.last_sign_in_at).map((r) => [r.user_id, r.last_sign_in_at]));
+    renderUsers();
   }
 
   // 이 행을 내가 수정할 수 있는지: 최고관리자는 전부(본인 등급·활성 제외), 관리자는 일반사용자 + 본인
@@ -1029,7 +1059,9 @@ window.PMIS_VERSION = '2.5';
       <td class="c"><input type="checkbox" name="notify_email" ${u.notify_email ? 'checked' : ''} ${dis}></td>
       <td class="c"><input type="checkbox" name="notify_kakao" ${u.notify_kakao ? 'checked' : ''} ${dis}></td>
       <td class="c"><input type="checkbox" name="is_active" ${u.is_active ? 'checked' : ''} ${ed && !self && u.role !== 'super' ? '' : 'disabled'}></td>
-      <td>${u.auth_user_id ? '<span class="tag green">가입완료</span>' : '<span class="tag">가입대기</span>'}</td>
+      <td class="status-cell">${AUTH_STATUS[u.id] ? `<span class="tag green" title="마지막 로그인 ${fmt(AUTH_STATUS[u.id])}">사용중</span>`
+        : u.invited_at ? `<span class="tag orange" title="초대 ${fmt(u.invited_at)}">초대됨</span>` : '<span class="tag">미초대</span>'}
+        ${ed && u.is_active ? `<button class="btn sm" data-invite>${AUTH_STATUS[u.id] ? '재설정 메일' : '초대 메일'}</button>` : ''}</td>
       <td class="c">${canDeleteRow(u) ? '<button class="btn danger sm" data-del>삭제</button>' : ''}</td></tr>`;
   }
 
@@ -1055,7 +1087,7 @@ window.PMIS_VERSION = '2.5';
     $('#usersTable').innerHTML = `<div class="user-grid-wrap"><table class="user-grid"><thead><tr>
       <th>이름</th><th>이메일</th><th>회사</th><th>그룹</th><th>권한등급</th><th>휴대전화</th>
       ${['RFI', 'FCR', 'DWG'].map((m) => `<th class="c">${MENU_SHORT[m]}</th>`).join('')}
-      <th class="c">메일알림</th><th class="c">카카오</th><th class="c">활성</th><th>가입</th><th class="c">삭제</th></tr></thead>
+      <th class="c">메일알림</th><th class="c">카카오</th><th class="c">활성</th><th>초대·사용</th><th class="c">삭제</th></tr></thead>
       <tbody>${list.map(userRow).join('')}${newRow()}</tbody></table></div>
       <p class="hint pad-x">칸을 고치면 바로 저장됩니다. 그룹을 바꾸면 메뉴 권한이 그룹 기본값으로 바뀝니다. 그룹별 권한은 [그룹·권한 관리]에서 정합니다. 관리자 지정은 최고관리자만 할 수 있습니다.</p>`;
   }
@@ -1106,10 +1138,24 @@ window.PMIS_VERSION = '2.5';
         menu_perms: rowMenus(tr), notify_email: v('notify_email').checked, notify_kakao: v('notify_kakao').checked, is_active: v('is_active').checked,
       };
       if (!row.name || !row.email || !row.company_name) return toast('이름·이메일·회사명을 입력하세요.', true);
-      const { error } = await db.from('users').insert(row);
-      if (error) return toast(/duplicate/i.test(error.message) ? '이미 등록된 이메일입니다.' : friendlyError(error), true);
-      toast(`${row.name} 님을 추가했습니다. 같은 이메일로 [계정 만들기] 하면 연결됩니다.`);
+      const btn = e.target.closest('[data-add]'); btn.disabled = true;
+      const { data: added, error } = await db.from('users').insert(row).select().single();
+      if (error) { btn.disabled = false; return toast(/duplicate/i.test(error.message) ? '이미 등록된 이메일입니다.' : friendlyError(error), true); }
+      if (row.is_active) {
+        try { await inviteServer(added.id); toast(`${row.name} 님을 추가하고 초대 메일을 보냈습니다.`); }
+        catch (err) { toast(`추가는 됐지만 초대 메일 발송 실패: ${err.message} — [초대 메일] 버튼으로 다시 보내세요.`, true); }
+      } else toast(`${row.name} 님을 추가했습니다. (비활성이라 초대 메일은 보내지 않았습니다)`);
       await loadUsers(); loadAll();
+      return;
+    }
+    const inv = e.target.closest('[data-invite]');
+    if (inv) {
+      const u = USERS.find((x) => x.id === tr.dataset.uid); if (!u) return;
+      const signed = !!AUTH_STATUS[u.id];
+      if (!confirm(`${u.name} 님(${u.email})에게 ${signed ? '비밀번호 재설정' : '초대'} 메일을 보낼까요?`)) return;
+      inv.disabled = true;
+      try { await inviteServer(u.id); toast(`${u.name} 님에게 ${signed ? '비밀번호 재설정' : '초대'} 메일을 보냈습니다.`); await loadUsers(); }
+      catch (err) { toast(`발송 실패: ${err.message}`, true); inv.disabled = false; }
       return;
     }
     if (e.target.closest('[data-del]')) {
@@ -1236,8 +1282,14 @@ window.PMIS_VERSION = '2.5';
 
   /* ============================== 시작 ============================== */
   paintIcons();
+  if (LINK_TYPE === 'invite' || LINK_TYPE === 'recovery') S.pwSetup = true;
   db.auth.getSession().then(({ data: { session } }) => {
-    if (/type=recovery/.test(location.hash)) return showAuth('newpw');
+    if (LINK_ERROR) {
+      history.replaceState(null, '', location.pathname);
+      toast(/expired/.test(LINK_ERROR) ? '링크가 만료되었거나 이미 사용되었습니다. 관리자에게 초대 메일 재발송을 요청하세요.' : '링크를 확인할 수 없습니다. 관리자에게 재발송을 요청하세요.', true);
+      return showAuth('login');
+    }
+    if (S.pwSetup && session) return showPwSetup(LINK_TYPE);
     if (session) boot(session); else showAuth('login');
   });
 })();
