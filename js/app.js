@@ -449,10 +449,6 @@ window.PMIS_VERSION = '3.0';
     $('#fSort').querySelector('[value=sent]').textContent = isDwgView() ? '최근 배포순' : '최근 발송순';
     $('#fSort').querySelector('[value=due]').hidden = isDwgView();
     $('#fSort').querySelector('[value=days]').hidden = isDwgView();
-    $('#discNav').innerHTML = discs.map((d) => {
-      const n = list.filter((x) => discOf(x).includes(d)).length;
-      return `<button class="topic-link ${S.disc === d ? 'active' : ''}" data-disc="${esc(d)}"><span>${esc(d)}</span><span>${n || ''}</span></button>`;
-    }).join('');
     const quick = [...new Set([...zones.slice(0, 4), ...discs.filter((d) => list.some((x) => discOf(x).includes(d))).slice(0, 4)])];
     $('#quickKeys').innerHTML = `<span>빠른 검색</span>${quick.map((k) => `<button data-q="${esc(k)}">${esc(k)}</button>`).join('')}<button data-q="">지우기</button>`;
   }
@@ -582,8 +578,6 @@ window.PMIS_VERSION = '3.0';
     if ($('#detailDialog').open) $('#detailDialog').close();
   });
   $('#statusTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) { S.tab = b.dataset.tab; S.page = 1; render(); } });
-  $('#discNav').addEventListener('click', (e) => { const b = e.target.closest('[data-disc]'); if (b) { S.disc = S.disc === b.dataset.disc ? '' : b.dataset.disc; S.page = 1; render(); } });
-  $('#clearDisc').addEventListener('click', () => { S.disc = ''; render(); });
   $('#fDisc').addEventListener('change', (e) => { S.disc = e.target.value; S.page = 1; render(); });
   $('#fZone').addEventListener('change', (e) => { S.zone = e.target.value; S.page = 1; render(); });
   $('#fSort').addEventListener('change', (e) => { S.sort = e.target.value; render(); });
