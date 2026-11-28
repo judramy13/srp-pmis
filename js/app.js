@@ -1223,7 +1223,7 @@ window.PMIS_VERSION = '3.0';
     $('#tab-reply').innerHTML = `${(t.drawing_recipients || []).map((r) => `<div class="rcpt-row">
         ${r.received_at ? '<span class="status st-Closed">수령</span>' : '<span class="status st-Issued">대기</span>'}
         <b>${esc(r.company_name)}</b>${r.received_by ? `<span class="hint">${esc(userName(r.received_by))}</span>` : ''}
-        <small>${r.received_at ? fmt(r.received_at) : ''}</small>
+        <small>${r.received_at ? `${fmt(r.received_at)}${r.received_via ? ` · ${{ WEB: 'PMIS 버튼', EMAIL: '메일 회신', MAIL_LINK: '메일 속 수령확인 버튼' }[r.received_via] || ''}` : ''}` : ''}</small>
         ${r.note ? `<div class="rcpt-note">${esc(r.note)}</div>` : ''}</div>`).join('') || '<p class="hint">배포 협력사가 없습니다.</p>'}
       ${canReceive() && mine && !mine.received_at ? `<form id="rcptForm" class="form-grid one" style="margin-top:18px">
         <label>수령 의견 (선택)<textarea name="note" placeholder="예: 수령했습니다. 현장 반영 예정"></textarea></label>
