@@ -1,4 +1,4 @@
-/* 서리풀 남측 RFI / FCR 협업 PMIS — 프론트엔드 (Vanilla JS + Supabase) */
+/* 서리풀 북측 RFI / FCR / 도면배포 PMIS — 프론트엔드 v2 (Vanilla JS + Supabase) */
 'use strict';
 (() => {
   const CFG = window.PMIS_CONFIG;
@@ -9,25 +9,30 @@
   /* ============================== 상수 ============================== */
   const GROUPS = { posco: '포스코이앤씨', cm: '감리단', design: '설계사무소', client: '발주처', partner: '협력사' };
   const GROUP_COLOR = { posco: 'blue', cm: 'purple', design: 'teal', client: 'orange', partner: 'green' };
+  const MENUS = { RFI: 'RFI 기술질의', FCR: 'FCR 설계변경', DWG: '도면배포현황' };
+  // DB default_menus() 와 동일
+  const DEFAULT_MENUS = { posco: ['RFI', 'FCR', 'DWG'], partner: ['FCR', 'DWG'], cm: ['RFI', 'FCR'], design: ['RFI', 'FCR'], client: ['RFI', 'FCR'] };
   const STATUS = {
-    Draft: '초안(원청 검토대기)', Issued: '발송됨', Answered: '회신완료', Closed: '종결',
+    Draft: '초안', Issued: '발송됨', Answered: '회신완료', Closed: '종결',
     CM_Review: '감리검토중', CM_Approved: '감리승인완료', Distributed: '협력사배포완료',
   };
   const FLOW = { RFI: ['Issued', 'Answered', 'Closed'], FCR: ['CM_Review', 'CM_Approved', 'Distributed', 'Closed'] };
-  const WAITING = ['Issued', 'CM_Review'];             // 관계사 회신 대기 상태
+  const WAITING = ['Issued', 'CM_Review'];
+  const DUE_DAYS = 7;          // 회신기한 기본값 (발송일 + 7일)
+  const SOON_DAYS = 3;         // '임박' 표시 기준
   const ACTIONS = {
     posco: ['원청의견', '협력사배포', '보완요청'], cm: ['감리회신', '보완요청'],
     design: ['설계회신', '보완요청'], client: ['발주처의견'], partner: ['보완요청'],
   };
   const ACTION_COLOR = { 설계회신: 'teal', 감리회신: 'purple', 협력사배포: 'green', 발주처의견: 'orange', 보완요청: 'red', 원청의견: 'blue' };
-  const VIEW_LABEL = { all: '전체 현황', RFI: 'RFI 기술질의', FCR: 'FCR 설계변경', draft: '초안 요청', users: '사용자 관리', settings: '알림 설정' };
+  const VIEW_LABEL = { all: '전체 현황', RFI: 'RFI 기술질의', FCR: 'FCR 설계변경', DWG: '도면배포현황', users: '사용자 관리', settings: '알림 설정' };
 
   const ICONS = {
     building: '<svg viewBox="0 0 36 36" fill="none"><path d="M3 31h30" stroke="white" stroke-width="2.2" stroke-linecap="round"/><path d="M6 30V13l11-5v22M18 30V4l12 5v21" fill="#fff"/><path d="M21 12h5M21 17h5M21 22h5M9 17h5M9 22h5" stroke="#2563eb" stroke-width="1.6"/></svg>',
     grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
     question: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9a2.6 2.6 0 0 1 5 1c0 1.8-2.5 2.2-2.5 4M12 17.5v.01',
     swap: 'M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7',
-    edit: 'M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4',
+    layers: 'M12 3 2 8l10 5 10-5-10-5zM2 13l10 5 10-5M2 17.5l10 5 10-5',
     users: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M16 3.5a4 4 0 0 1 0 7.5M18 15c2.5.5 4 2.5 4 6',
     bell: 'M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2zM10 21h4',
     lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
@@ -36,15 +41,13 @@
     reset: 'M4 4v6h6M20 20v-6h-6M5 15a8 8 0 0 0 14 2M19 9A8 8 0 0 0 5 7',
     link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
     open: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
-    mail: 'M3 6h18v12H3zM3 7l9 6 9-6',
-    web: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.6 3.5 5.6 3.5 9s-1 6.4-3.5 9c-2.5-2.6-3.5-5.6-3.5-9S9.5 5.6 12 3z',
   };
 
   /* ============================== 상태 ============================== */
   const S = {
-    me: null, dir: new Map(), docs: [], replies: [], view: 'all', tab: 'all',
-    disc: '', zone: '', sort: 'updated', mine: false, overdue: false, q: '', page: 1,
-    current: null, booted: false, editing: null,
+    me: null, menus: [], dir: new Map(), docs: [], replies: [], dwg: [],
+    view: 'all', tab: 'all', disc: '', zone: '', sort: 'updated', mine: false, overdue: false, q: '', page: 1,
+    current: null, booted: false, booting: false, editing: null,
   };
 
   /* ============================== 유틸 ============================== */
@@ -52,22 +55,24 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const isPosco = () => S.me?.group_type === 'posco';
-  const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
-  const dday = (date) => (date ? Math.round((new Date(`${date}T00:00:00`) - today()) / 86400000) : null);
+  const isPartner = () => S.me?.group_type === 'partner';
+  const can = (m) => S.menus.includes(m);
+  const kstDate = (offsetDays = 0) => new Date(Date.now() + 9 * 3600e3 + offsetDays * 86400e3).toISOString().slice(0, 10);
+  const dday = (date) => (date ? Math.round((new Date(`${date}T00:00:00+09:00`) - new Date(`${kstDate()}T00:00:00+09:00`)) / 86400000) : null);
   const fmt = (ts, withTime = true) => {
     if (!ts) return '-';
-    const d = new Date(ts);
-    const p = (n) => String(n).padStart(2, '0');
+    const d = new Date(ts); const p = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())}${withTime ? ` ${p(d.getHours())}:${p(d.getMinutes())}` : ''}`;
   };
   const userName = (id) => { const u = S.dir.get(id); return u ? `${u.name} (${u.company_name})` : '알 수 없음'; };
   const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+  const statusBadge = (s) => `<span class="status st-${esc(s)}">${esc(STATUS[s] || s)}</span>`;
+  const groupTag = (g) => `<span class="tag ${GROUP_COLOR[g] || ''}">${esc(GROUPS[g] || g)}</span>`;
 
   function paintIcons(root = document) {
     $$('[data-icon]', root).forEach((el) => {
       if (el.dataset.painted) return;
-      const ic = ICONS[el.dataset.icon];
-      if (!ic) return;
+      const ic = ICONS[el.dataset.icon]; if (!ic) return;
       el.innerHTML = ic.startsWith('<svg') ? ic
         : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${ic}"/></svg>`;
       el.dataset.painted = '1';
@@ -78,22 +83,20 @@
   function toast(msg, err = false) {
     const t = $('#toast');
     t.textContent = msg; t.classList.toggle('err', err); t.classList.add('show');
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3500);
   }
 
   function friendlyError(e) {
     const m = e?.message || String(e);
-    if (/row-level security/i.test(m)) return '권한이 없습니다. (그룹 권한 정책)';
+    if (/row-level security/i.test(m)) return '권한이 없습니다. (그룹·메뉴 권한 정책)';
     if (/duplicate key.*doc_number/i.test(m)) return '이미 등록된 문서번호입니다.';
-    if (/documents_number_format/i.test(m)) return '문서번호 형식은 RFI-2026-001 / FCR-2026-0001 입니다.';
+    if (/duplicate key.*dist_number/i.test(m)) return '이미 등록된 배포번호입니다.';
+    if (/documents_number_format|dwg_number_ck/i.test(m)) return '번호 형식은 RFI-2026-001 / FCR-2026-001 / DWG-2026-001 입니다.';
     if (/documents_number_type/i.test(m)) return '문서번호 접두어와 문서구분이 다릅니다.';
     if (/Database error saving new user|미등록/i.test(m)) return 'PMIS에 등록되지 않은 이메일입니다. 관리자에게 등록을 요청하세요.';
     if (/Invalid login/i.test(m)) return '이메일 또는 비밀번호가 올바르지 않습니다.';
     return m;
   }
-
-  const statusBadge = (s) => `<span class="status st-${esc(s)}">${esc(STATUS[s] || s)}</span>`;
-  const groupTag = (g) => `<span class="tag ${GROUP_COLOR[g] || ''}">${esc(GROUPS[g] || g)}</span>`;
 
   async function notifyServer(body) {
     if (!CFG.NOTIFY_ENDPOINT) return;
@@ -107,15 +110,12 @@
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || r.status);
       return j;
-    } catch (e) {
-      toast(`알림 발송 실패: ${e.message}`, true);
-    }
+    } catch (e) { toast(`알림 발송 실패: ${e.message}`, true); }
   }
 
   /* ============================== 인증 ============================== */
   function showAuth(mode = 'login') {
-    $('#app').hidden = true;
-    $('#authScreen').hidden = false;
+    $('#app').hidden = true; $('#authScreen').hidden = false;
     $('#loginForm').hidden = mode !== 'login';
     $('#newPwForm').hidden = mode !== 'newpw';
     $('#unregistered').hidden = mode !== 'unreg';
@@ -144,8 +144,7 @@
     const { error } = await db.auth.updateUser({ password: $('#newPw').value });
     if (error) return toast(friendlyError(error), true);
     toast('비밀번호가 변경되었습니다.');
-    const { data: { session } } = await db.auth.getSession();
-    boot(session);
+    const { data: { session } } = await db.auth.getSession(); boot(session);
   });
   const logout = async () => { await db.auth.signOut(); location.hash = ''; location.reload(); };
   $('#logoutBtn').addEventListener('click', logout);
@@ -157,6 +156,16 @@
     if (event === 'SIGNED_OUT') { S.booted = false; showAuth('login'); }
   });
 
+  function applyProfile(me) {
+    S.me = me;
+    S.menus = me.is_admin ? ['RFI', 'FCR', 'DWG'] : (me.menu_perms || DEFAULT_MENUS[me.group_type] || []);
+    $('#meName').textContent = me.name;
+    $('#meGroup').textContent = `${me.company_name} · ${GROUPS[me.group_type]}${me.is_admin ? ' · 최고관리자' : ''}`;
+    $('#roleBadge').textContent = me.is_admin ? '최고관리자' : `${GROUPS[me.group_type]} 권한`;
+    $$('.nav-item[data-menu]').forEach((b) => { b.hidden = !b.dataset.menu.split(',').some(can); });
+    $$('[data-admin]').forEach((el) => { el.hidden = !me.is_admin; });
+  }
+
   async function boot(session) {
     if (!session || S.booted || S.booting) return;
     S.booting = true;
@@ -164,52 +173,67 @@
     const me = data && data[0];
     S.booting = false;
     if (error || !me || !me.is_active) return showAuth('unreg');
-    S.me = me; S.booted = true;
+    S.booted = true;
     $('#authScreen').hidden = true; $('#app').hidden = false;
-    $('#meName').textContent = `${me.name}`;
-    $('#meGroup').textContent = `${me.company_name} · ${GROUPS[me.group_type]}${me.is_admin ? ' · 관리자' : ''}`;
-    $('#roleBadge').textContent = `${GROUPS[me.group_type]} 권한`;
-    $$('[data-admin]').forEach((el) => { el.hidden = !me.is_admin; });
-    $('#newDocLabel').textContent = me.group_type === 'partner' ? '초안 요청' : '신규 등록';
-    $('#newDocBtn').hidden = !['posco', 'partner'].includes(me.group_type);
+    applyProfile(me);
     paintIcons();
     await loadAll();
     subscribeRealtime();
+    const first = $$('.nav-item[data-menu]').find((b) => !b.hidden);
+    setView(first ? first.dataset.view : 'settings');
     routeHash();
   }
 
   /* ============================== 데이터 ============================== */
   async function loadAll() {
-    const [docs, dir, reps] = await Promise.all([
+    const jobs = [
       db.from('documents').select('*').order('updated_at', { ascending: false }).limit(3000),
       db.from('user_directory').select('*').order('group_type').order('company_name').order('name'),
       db.from('replies').select('id,document_id,action_label,created_at').order('created_at', { ascending: false }).limit(5000),
-    ]);
-    if (docs.error) return toast(friendlyError(docs.error), true);
+      can('DWG') ? db.from('drawing_transmittals').select('*, drawing_items(*), drawing_recipients(*)').order('distributed_at', { ascending: false }).limit(2000)
+        : Promise.resolve({ data: [] }),
+    ];
+    const [docs, dir, reps, dwg] = await Promise.all(jobs);
+    if (docs.error) toast(friendlyError(docs.error), true);
+    if (dwg.error) toast(friendlyError(dwg.error), true);
     S.docs = docs.data || [];
     S.dir = new Map((dir.data || []).map((u) => [u.id, u]));
     S.replies = reps.data || [];
+    S.dwg = (dwg.data || []).map((t) => ({ ...t, drawing_items: (t.drawing_items || []).sort((a, b) => a.seq - b.seq) }));
     $('#syncTime').textContent = `동기화 ${fmt(new Date())}`;
     render();
   }
 
   function subscribeRealtime() {
-    const reload = debounce(async (docId) => {
+    const reload = debounce(async () => {
       await loadAll();
-      if (S.current && (!docId || docId === S.current.id) && $('#detailDialog').open) refreshDetail(false);
+      if (S.current && $('#detailDialog').open) refreshDetail(false);
     }, 700);
     db.channel('pmis-live')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'documents' }, (p) => reload(p.new?.id || p.old?.id))
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'replies' }, (p) => reload(p.new?.document_id))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'documents' }, reload)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'replies' }, reload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'drawing_transmittals' }, reload)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'drawing_recipients' }, reload)
       .subscribe((status) => $('#rtDot').classList.toggle('on', status === 'SUBSCRIBED'));
   }
 
+  /* ---------- 도면배포 헬퍼 ---------- */
+  const myRcpt = (t) => (t.drawing_recipients || []).find((r) => r.company_name === S.me.company_name);
+  const rcptStat = (t) => {
+    const rs = t.drawing_recipients || [];
+    return { total: rs.length, done: rs.filter((r) => r.received_at).length };
+  };
+  const dwgPending = (t) => (isPartner() ? !!myRcpt(t) && !myRcpt(t).received_at : rcptStat(t).done < rcptStat(t).total);
+
   /* ============================== 목록 ============================== */
+  const isDwgView = () => S.view === 'DWG';
+
   function tabsFor(view) {
     const t = (key, label, test) => ({ key, label, test });
-    if (view === 'RFI') return [t('all', '전체', () => true), ...FLOW.RFI.map((s) => t(s, STATUS[s], (d) => d.status === s))];
-    if (view === 'FCR') return [t('all', '전체', () => true), ...FLOW.FCR.map((s) => t(s, STATUS[s], (d) => d.status === s))];
-    if (view === 'draft') return [t('all', '검토 대기 초안', () => true)];
+    if (view === 'DWG') {
+      return [t('all', '전체', () => true), t('pending', isPartner() ? '수령 대기' : '수령 대기 있음', dwgPending), t('done', '수령 완료', (d) => !dwgPending(d))];
+    }
+    if (view === 'RFI' || view === 'FCR') return [t('all', '전체', () => true), ...FLOW[view].map((s) => t(s, STATUS[s], (d) => d.status === s))];
     return [
       t('all', '전체', () => true),
       t('wait', '회신 대기', (d) => WAITING.includes(d.status)),
@@ -219,35 +243,40 @@
     ];
   }
 
-  const baseDocs = () => S.docs.filter((d) => {
-    if (S.view === 'draft') return d.status === 'Draft';
-    if (d.status === 'Draft') return false;
-    return S.view === 'all' || d.doc_type === S.view;
-  });
+  const baseDocs = () => S.docs.filter((d) => d.status !== 'Draft' && can(d.doc_type) && (S.view === 'all' || d.doc_type === S.view));
+  const baseList = () => (isDwgView() ? S.dwg : baseDocs());
 
   function filtered() {
     const tab = tabsFor(S.view).find((t) => t.key === S.tab) || tabsFor(S.view)[0];
-    const q = S.q.trim().toLowerCase();
-    const terms = q ? q.split(/\s+/) : [];
-    let list = baseDocs().filter(tab.test).filter((d) => {
+    const terms = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    let list = baseList().filter(tab.test).filter((d) => {
       if (S.disc && d.discipline !== S.disc) return false;
       if (S.zone && !(d.zones || []).includes(S.zone)) return false;
-      if (S.mine && !(d.assigned_users || []).includes(S.me.id) && d.created_by !== S.me.id) return false;
-      if (S.overdue && !(WAITING.includes(d.status) && dday(d.due_date) !== null && dday(d.due_date) < 0)) return false;
+      if (isDwgView()) {
+        if (S.overdue && !dwgPending(d)) return false;
+      } else {
+        if (S.mine && !(d.assigned_users || []).includes(S.me.id) && d.created_by !== S.me.id) return false;
+        if (S.overdue && !(WAITING.includes(d.status) && dday(d.due_date) !== null && dday(d.due_date) < 0)) return false;
+      }
       if (terms.length) {
-        const hay = [d.doc_number, d.title, d.content, d.drawing_refs, d.discipline, (d.zones || []).join(' '), d.sharepoint_ref, STATUS[d.status]]
+        const hay = (isDwgView()
+          ? [d.dist_number, d.title, d.note, d.discipline, (d.zones || []).join(' '), (d.related_docs || []).join(' '),
+            (d.drawing_items || []).map((i) => `${i.drawing_no} ${i.drawing_title || ''}`).join(' '),
+            (d.drawing_recipients || []).map((r) => r.company_name).join(' ')]
+          : [d.doc_number, d.title, d.content, d.drawing_refs, d.discipline, (d.zones || []).join(' '), d.sharepoint_ref, STATUS[d.status]])
           .join(' ').toLowerCase();
         if (!terms.every((t) => hay.includes(t))) return false;
       }
       return true;
     });
-    const by = {
-      updated: (a, b) => new Date(b.updated_at) - new Date(a.updated_at),
-      due: (a, b) => (a.due_date || '9999') .localeCompare(b.due_date || '9999'),
-      number: (a, b) => String(b.doc_number || '').localeCompare(String(a.doc_number || '')),
-    };
-    list = list.sort(by[S.sort]);
-    return list;
+    const by = isDwgView()
+      ? { updated: (a, b) => new Date(b.distributed_at) - new Date(a.distributed_at), due: (a, b) => new Date(b.distributed_at) - new Date(a.distributed_at), number: (a, b) => b.dist_number.localeCompare(a.dist_number) }
+      : {
+        updated: (a, b) => new Date(b.updated_at) - new Date(a.updated_at),
+        due: (a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999'),
+        number: (a, b) => String(b.doc_number || '').localeCompare(String(a.doc_number || '')),
+      };
+    return list.sort(by[S.sort] || by.updated);
   }
 
   function render() {
@@ -256,49 +285,66 @@
   }
 
   function renderCounts() {
-    const nd = S.docs.filter((d) => d.status !== 'Draft');
+    const nd = S.docs.filter((d) => d.status !== 'Draft' && can(d.doc_type));
     $('#cntAll').textContent = nd.length || '';
     $('#cntRFI').textContent = nd.filter((d) => d.doc_type === 'RFI').length || '';
     $('#cntFCR').textContent = nd.filter((d) => d.doc_type === 'FCR').length || '';
-    $('#cntDraft').textContent = S.docs.filter((d) => d.status === 'Draft').length || '';
+    $('#cntDWG').textContent = S.dwg.filter(dwgPending).length || '';
   }
 
+  function setKpi(id, n, unit, foot) { $(`#${id}`).innerHTML = `${n}<small>${unit}</small>`; $(`#${id}Foot`).textContent = foot; }
+
   function renderKpi() {
-    const list = baseDocs();
-    const ids = new Set(list.map((d) => d.id));
+    const labels = $$('.stats .stat-label');
+    const weekAgo = Date.now() - 7 * 86400000;
+    if (isDwgView()) {
+      const list = S.dwg;
+      const pend = list.filter(dwgPending);
+      const sheets = list.reduce((n, t) => n + (t.drawing_items || []).length, 0);
+      const waitingCo = list.reduce((n, t) => n + (t.drawing_recipients || []).filter((r) => !r.received_at && (!isPartner() || r.company_name === S.me.company_name)).length, 0);
+      ['배포 건수', '수령 대기', '최근 7일 배포', '수령 완료율'].forEach((l, i) => { labels[i].textContent = l; });
+      setKpi('kTotal', list.length, '건', `배포 도면 ${sheets}매`);
+      setKpi('kOpen', pend.length, '건', isPartner() ? '우리 회사 미수령' : `미수령 협력사 ${waitingCo}곳(건)`);
+      $('#kDue').classList.remove('warn');
+      setKpi('kDue', list.filter((t) => new Date(t.distributed_at) > weekAgo).length, '건', '최근 일주일');
+      const all = list.flatMap((t) => (t.drawing_recipients || []).filter((r) => !isPartner() || r.company_name === S.me.company_name));
+      const rate = all.length ? Math.round((all.filter((r) => r.received_at).length / all.length) * 100) : 0;
+      setKpi('kRecent', rate, '%', list[0] ? `최근 배포 ${list[0].dist_number} · ${fmt(list[0].distributed_at, false)}` : '-');
+      return;
+    }
+    ['등록 문서', '회신 대기 · 진행중', '회신기한 경과 / 3일 내', '최근 7일 회신 · 이력'].forEach((l, i) => { labels[i].textContent = l; });
+    $('#kDue').classList.add('warn');
+    const list = baseDocs(); const ids = new Set(list.map((d) => d.id));
     const waiting = list.filter((d) => WAITING.includes(d.status));
     const over = waiting.filter((d) => dday(d.due_date) !== null && dday(d.due_date) < 0);
-    const soon = waiting.filter((d) => { const n = dday(d.due_date); return n !== null && n >= 0 && n <= 3; });
-    const weekAgo = Date.now() - 7 * 86400000;
+    const soon = waiting.filter((d) => { const n = dday(d.due_date); return n !== null && n >= 0 && n <= SOON_DAYS; });
     const recent = S.replies.filter((r) => ids.has(r.document_id) && new Date(r.created_at) > weekAgo);
-    const open = list.filter((d) => !['Closed', 'Draft'].includes(d.status));
-    $('#kTotal').innerHTML = `${list.length}<small>건</small>`;
-    $('#kTotalFoot').textContent = S.view === 'draft' ? '원청 검토 대기 초안'
-      : `RFI ${list.filter((d) => d.doc_type === 'RFI').length} · FCR ${list.filter((d) => d.doc_type === 'FCR').length}`;
-    $('#kOpen').innerHTML = `${open.length}<small>건</small>`;
-    $('#kOpenFoot').textContent = `관계사 회신 대기 ${waiting.length}건`;
+    const open = list.filter((d) => d.status !== 'Closed');
+    setKpi('kTotal', list.length, '건', `RFI ${list.filter((d) => d.doc_type === 'RFI').length} · FCR ${list.filter((d) => d.doc_type === 'FCR').length}`);
+    setKpi('kOpen', open.length, '건', `관계사 회신 대기 ${waiting.length}건`);
     $('#kDue').innerHTML = `${over.length}<small>/ ${soon.length}건</small>`;
-    $('#kDueFoot').textContent = over.length ? `가장 오래된 지연: ${over.sort((a, b) => a.due_date.localeCompare(b.due_date))[0].doc_number}` : '지연 건 없음';
-    $('#kRecent').innerHTML = `${recent.length}<small>건</small>`;
-    const last = list[0];
-    $('#kRecentFoot').textContent = last ? `최근 갱신 ${last.doc_number || '초안'} · ${fmt(last.updated_at)}` : '-';
+    $('#kDueFoot').textContent = over.length ? `가장 오래된 지연: ${[...over].sort((a, b) => a.due_date.localeCompare(b.due_date))[0].doc_number}` : '지연 건 없음';
+    setKpi('kRecent', recent.length, '건', list[0] ? `최근 갱신 ${list[0].doc_number} · ${fmt(list[0].updated_at)}` : '-');
   }
 
   function renderTabs() {
-    const list = baseDocs();
+    const list = baseList();
     $('#statusTabs').innerHTML = tabsFor(S.view).map((t) =>
       `<button class="category-tab ${t.key === S.tab ? 'active' : ''}" data-tab="${t.key}">${esc(t.label)}<span>${list.filter(t.test).length}</span></button>`).join('');
   }
 
   function renderFilters() {
-    const list = baseDocs();
+    const list = baseList();
     const discs = [...new Set([...CFG.DISCIPLINES, ...list.map((d) => d.discipline).filter(Boolean)])];
     const zones = [...new Set(list.flatMap((d) => d.zones || []))].sort();
-    const keep = (sel, opts, cur, allLabel) => {
+    const fill = (sel, opts, cur, allLabel) => {
       sel.innerHTML = `<option value="">${allLabel}</option>${opts.map((o) => `<option ${o === cur ? 'selected' : ''}>${esc(o)}</option>`).join('')}`;
     };
-    keep($('#fDisc'), discs, S.disc, '공종 전체');
-    keep($('#fZone'), zones, S.zone, '구간 전체');
+    fill($('#fDisc'), discs, S.disc, '공종 전체');
+    fill($('#fZone'), zones, S.zone, '구간 전체');
+    $('#fMineWrap').hidden = isDwgView();
+    $('#fOverdueText').textContent = isDwgView() ? '수령 대기만' : '기한 경과만';
+    $('#fSort').options[1].textContent = isDwgView() ? '배포일순' : '회신기한 임박순';
     $('#discNav').innerHTML = discs.map((d) => {
       const n = list.filter((x) => x.discipline === d).length;
       return `<button class="topic-link ${S.disc === d ? 'active' : ''}" data-disc="${esc(d)}"><span>${esc(d)}</span><span>${n || ''}</span></button>`;
@@ -307,31 +353,41 @@
     $('#quickKeys').innerHTML = `<span>빠른 검색</span>${quick.map((k) => `<button data-q="${esc(k)}">${esc(k)}</button>`).join('')}<button data-q="">지우기</button>`;
   }
 
-  function renderTable() {
-    const list = filtered();
+  function pageSlice(list) {
     const size = CFG.PAGE_SIZE || 20;
     const pages = Math.max(1, Math.ceil(list.length / size));
     S.page = Math.min(S.page, pages);
-    const slice = list.slice((S.page - 1) * size, S.page * size);
+    $('#pagination').innerHTML = pages > 1 ? `<span class="page-note">${S.page} / ${pages}</span>${
+      Array.from({ length: pages }, (_, i) => `<button class="${i + 1 === S.page ? 'active' : ''}" data-page="${i + 1}">${i + 1}</button>`).join('')}` : '';
+    return list.slice((S.page - 1) * size, S.page * size);
+  }
+
+  function emptyState() {
+    const has = baseList().length;
+    const hint = isDwgView()
+      ? `제목에 [DWG-2026-001] 형식 번호를 넣고 협력사를 받는사람, ${esc(CFG.INBOUND_ADDRESS)} 를 참조로 발송하면 자동 등록됩니다.`
+      : `제목에 [RFI-2026-001] 형식 번호를 넣고 ${esc(CFG.INBOUND_ADDRESS)} 를 참조로 발송하면 자동 등록됩니다.`;
+    $('#tableWrap').innerHTML = `<div class="empty-state"><strong>${has ? '조건에 맞는 항목이 없습니다' : '아직 등록된 항목이 없습니다'}</strong>${has ? '필터나 검색어를 조정해 보세요.' : hint}</div>`;
+    $('#pagination').innerHTML = '';
+  }
+
+  function renderTable() {
+    const list = filtered();
     $('#resultCount').textContent = list.length;
-    $('#resultTitle').firstChild.textContent = S.view === 'draft' ? '초안 목록' : '문서 목록';
+    $('#resultTitle').firstChild.textContent = isDwgView() ? '배포 목록' : '문서 목록';
+    const slice = pageSlice(list);
+    if (!slice.length) return emptyState();
+    if (isDwgView()) return renderDwgTable(slice);
+
     const replyCount = {};
     S.replies.forEach((r) => { replyCount[r.document_id] = (replyCount[r.document_id] || 0) + 1; });
-
-    if (!slice.length) {
-      $('#tableWrap').innerHTML = `<div class="empty-state"><strong>${S.docs.length ? '조건에 맞는 문서가 없습니다' : '아직 등록된 문서가 없습니다'}</strong>
-        ${S.docs.length ? '필터나 검색어를 조정해 보세요.' : `제목에 [RFI-2026-001] 형식 번호를 넣고 ${esc(CFG.INBOUND_ADDRESS)} 를 참조로 발송하면 자동 등록됩니다.`}</div>`;
-      $('#pagination').innerHTML = '';
-      return;
-    }
     $('#tableWrap').innerHTML = `<table class="records-table"><thead><tr><th>문서</th><th>상태 · 공종</th><th>회신기한</th><th>상세</th></tr></thead><tbody>
       ${slice.map((d) => {
-        const n = dday(d.due_date);
-        const waiting = WAITING.includes(d.status);
-        const cls = waiting && n !== null ? (n < 0 ? 'over' : n <= 3 ? 'soon' : '') : '';
+        const n = dday(d.due_date); const waiting = WAITING.includes(d.status);
+        const cls = waiting && n !== null ? (n < 0 ? 'over' : n <= SOON_DAYS ? 'soon' : '') : '';
         const ddText = n === null ? '' : waiting ? (n < 0 ? `D+${-n} 경과` : n === 0 ? 'D-Day' : `D-${n}`) : '';
         return `<tr class="record-row" data-id="${d.id}">
-          <td><div class="record-title"><span class="record-no">${esc(d.doc_number || `${d.doc_type} 초안`)}</span>${esc(d.title)}</div>
+          <td><div class="record-title"><span class="record-no">${esc(d.doc_number)}</span>${esc(d.title)}</div>
             <div class="record-summary">${esc((d.content || '').slice(0, 220))}</div>
             <div class="record-tags"><span class="tag ${d.doc_type === 'RFI' ? 'blue' : 'purple'}">${d.doc_type}</span>
               ${(d.zones || []).map((z) => `<span class="tag">${esc(z)}</span>`).join('')}
@@ -343,25 +399,51 @@
           <td class="page-cell"><span class="open-page">열기<span class="ico" data-icon="open"></span></span></td></tr>`;
       }).join('')}</tbody></table>`;
     paintIcons($('#tableWrap'));
-    $('#pagination').innerHTML = pages > 1 ? `<span class="page-note">${S.page} / ${pages}</span>${
-      Array.from({ length: pages }, (_, i) => `<button class="${i + 1 === S.page ? 'active' : ''}" data-page="${i + 1}">${i + 1}</button>`).join('')}` : '';
   }
 
-  /* ============================== 이벤트 (목록) ============================== */
+  function renderDwgTable(slice) {
+    $('#tableWrap').innerHTML = `<table class="records-table"><thead><tr><th>배포</th><th>수령 현황</th><th>배포일</th><th>상세</th></tr></thead><tbody>
+      ${slice.map((t) => {
+        const st = rcptStat(t); const mine = myRcpt(t);
+        const badge = isPartner()
+          ? (mine?.received_at ? '<span class="status st-Closed">수령완료</span>' : '<span class="status st-Issued">수령 대기</span>')
+          : `<span class="status ${st.total && st.done === st.total ? 'st-Closed' : 'st-Issued'}">수령 ${st.done}/${st.total}</span>`;
+        const cos = (t.drawing_recipients || []).map((r) => `${r.company_name}${r.received_at ? ' ✓' : ''}`).join(', ');
+        const items = t.drawing_items || [];
+        return `<tr class="record-row" data-dwg="${t.id}">
+          <td><div class="record-title"><span class="record-no">${esc(t.dist_number)}</span>${esc(t.title)}</div>
+            <div class="record-summary">${esc(items.slice(0, 6).map((i) => `${i.drawing_no}${i.revision ? `(${i.revision})` : ''}`).join(' · '))}${items.length > 6 ? ` 외 ${items.length - 6}매` : ''}</div>
+            <div class="record-tags"><span class="tag green">도면 ${items.length}매</span>
+              ${t.discipline ? `<span class="tag">${esc(t.discipline)}</span>` : ''}
+              ${(t.zones || []).map((z) => `<span class="tag">${esc(z)}</span>`).join('')}
+              ${(t.related_docs || []).map((n) => `<span class="tag ${n.startsWith('RFI') ? 'blue' : 'purple'}">${esc(n)}</span>`).join('')}</div></td>
+          <td class="topic-cell">${badge}<small>${esc(cos || '배포 협력사 없음')}</small></td>
+          <td class="round-cell"><strong>${fmt(t.distributed_at, false)}</strong><small>${t.source_channel === 'EMAIL' ? '메일 자동등록' : '웹 등록'}</small></td>
+          <td class="page-cell"><span class="open-page">열기<span class="ico" data-icon="open"></span></span></td></tr>`;
+      }).join('')}</tbody></table>`;
+    paintIcons($('#tableWrap'));
+  }
+
+  /* ============================== 화면 전환 ============================== */
   function setView(view) {
-    S.view = view; S.tab = 'all'; S.page = 1;
+    S.view = view; S.tab = 'all'; S.page = 1; S.disc = ''; S.zone = '';
     $$('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
     $('#viewLabel').textContent = VIEW_LABEL[view];
     $('#listView').hidden = ['users', 'settings'].includes(view);
     $('#usersView').hidden = view !== 'users';
     $('#settingsView').hidden = view !== 'settings';
     const titles = {
-      all: ['서리풀 남측 RFI · FCR 현황', '사내 결재 후 공식 발송된 메일과 관계사 회신이 자동으로 적재됩니다.'],
-      RFI: ['RFI 기술질의서', '포스코 발송 → 설계사 회신 → 종결'],
-      FCR: ['FCR 설계변경요청서', '포스코 발송 → 감리 승인 → 협력사 배포'],
-      draft: ['협력사 초안 요청', '협력사가 요청한 RFI/FCR 초안입니다. 원청 검토 후 번호를 부여해 발행합니다.'],
+      all: ['RFI / FCR TRACKER', '서리풀 북측 RFI · FCR 현황', '사내 결재 후 공식 발송된 메일과 관계사 회신이 자동으로 적재됩니다.'],
+      RFI: ['RFI TRACKER', 'RFI 기술질의서', '포스코 발송 → 설계사 회신 → 종결 · 회신기한 미기재 시 발송일+7일'],
+      FCR: ['FCR TRACKER', 'FCR 설계변경요청서', '포스코 발송 → 감리 승인 → 협력사 배포'],
+      DWG: ['DRAWING TRANSMITTAL', '도면배포현황', '협력사 도면 배포 이력과 수령확인 현황입니다. 협력사가 배포 메일에 회신하거나 [수령확인]을 누르면 기록됩니다.'],
     };
-    if (titles[view]) { $('#pageTitle').textContent = titles[view][0]; $('#pageDesc').textContent = titles[view][1]; }
+    if (titles[view]) {
+      $('.page-heading .eyebrow').textContent = titles[view][0];
+      $('#pageTitle').textContent = titles[view][1]; $('#pageDesc').textContent = titles[view][2];
+    }
+    $('#newDocLabel').textContent = view === 'DWG' ? '배포 등록' : '신규 등록';
+    $('#newDocBtn').hidden = !isPosco();
     if (view === 'users') loadUsers();
     if (view === 'settings') renderSettings();
     render();
@@ -383,29 +465,58 @@
   $('#searchInput').addEventListener('input', debounce((e) => { S.q = e.target.value; S.page = 1; render(); }, 180));
   $('#quickKeys').addEventListener('click', (e) => { const b = e.target.closest('[data-q]'); if (b) { $('#searchInput').value = b.dataset.q; S.q = b.dataset.q; S.page = 1; render(); } });
   $('#pagination').addEventListener('click', (e) => { const b = e.target.closest('[data-page]'); if (b) { S.page = +b.dataset.page; renderTable(); window.scrollTo({ top: 0, behavior: 'smooth' }); } });
-  $('#tableWrap').addEventListener('click', (e) => { const r = e.target.closest('.record-row'); if (r) openDetail(r.dataset.id); });
+  $('#tableWrap').addEventListener('click', (e) => {
+    const r = e.target.closest('.record-row'); if (!r) return;
+    if (r.dataset.dwg) openDwg(r.dataset.dwg); else openDetail(r.dataset.id);
+  });
   document.addEventListener('keydown', (e) => {
     if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('#searchInput').focus(); }
   });
 
-  /* ============================== 상세 ============================== */
+  /* ============================== 상세 공통 ============================== */
   function routeHash() {
-    const m = location.hash.match(/doc=([0-9a-f-]{36})/i);
-    if (m) openDetail(m[1]);
+    const d = location.hash.match(/doc=([0-9a-f-]{36})/i);
+    const w = location.hash.match(/dwg=([0-9a-f-]{36})/i);
+    if (d) openDetail(d[1]); else if (w) openDwg(w[1]);
   }
   window.addEventListener('hashchange', routeHash);
 
-  async function openDetail(id) {
-    S.current = { id };
-    if (!location.hash.includes(id)) history.replaceState(null, '', `#doc=${id}`);
-    const dlg = $('#detailDialog');
-    if (!dlg.open) dlg.showModal();
+  function switchTab(tab) {
+    $$('#dTabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    ['info', 'reply', 'log'].forEach((t) => { $(`#tab-${t}`).hidden = t !== tab; });
+  }
+  $('#dTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) switchTab(b.dataset.tab); });
+  $('#dClose').addEventListener('click', () => $('#detailDialog').close());
+  $('#detailDialog').addEventListener('close', () => { S.current = null; history.replaceState(null, '', location.pathname); });
+  $('#dCopy').addEventListener('click', () => {
+    navigator.clipboard?.writeText(`${CFG.APP_URL}/#${S.current.kind === 'dwg' ? 'dwg' : 'doc'}=${S.current.id}`);
+    toast('바로가기 링크를 복사했습니다.');
+  });
+
+  function openShell(kind, id) {
+    S.current = { kind, id };
+    history.replaceState(null, '', `#${kind}=${id}`);
+    const dlg = $('#detailDialog'); if (!dlg.open) dlg.showModal();
     $('#dThread').innerHTML = '<div class="loading"><span class="spinner"></span>불러오는 중</div>';
+    $('#tbInfo').textContent = kind === 'dwg' ? '배포 정보' : '문서 정보';
+    $('#tbReply').textContent = kind === 'dwg' ? '수령 현황' : '회신 등록';
+    $('#dToolbarTitle').textContent = kind === 'dwg' ? '배포 도면 목록' : '진행 이력';
     switchTab('info');
-    await refreshDetail(true);
   }
 
-  async function refreshDetail(rebuildReply) {
+  const refreshDetail = (rebuild) => (S.current?.kind === 'dwg' ? refreshDwg(rebuild) : refreshDoc(rebuild));
+
+  async function renderLogTab(col, id) {
+    const { data } = await db.from('notification_logs').select('*').eq(col, id).order('sent_at', { ascending: false }).limit(200);
+    $('#tab-log').innerHTML = (data || []).length ? data.map((l) => `<div class="log-row"><span class="tag ${l.channel === 'EMAIL' ? 'blue' : 'orange'}">${l.channel}</span>
+      <span>${esc(l.recipient)}</span><span class="tag ${l.status === 'SENT' ? 'green' : 'red'}" title="${esc(l.error || '')}">${esc(l.status)}</span><small>${fmt(l.sent_at)}</small></div>
+      ${l.error ? `<div class="hint">${esc(l.error)}</div>` : ''}`).join('') : '<p class="hint">발송 이력이 없습니다.</p>';
+  }
+
+  /* ============================== RFI / FCR 상세 ============================== */
+  async function openDetail(id) { openShell('doc', id); await refreshDoc(true); }
+
+  async function refreshDoc(rebuildReply) {
     const id = S.current.id;
     const [d, r] = await Promise.all([
       db.from('documents').select('*').eq('id', id).maybeSingle(),
@@ -413,30 +524,19 @@
     ]);
     if (!d.data) { $('#dThread').innerHTML = '<div class="empty-state"><strong>열람 권한이 없거나 삭제된 문서입니다.</strong></div>'; return; }
     const doc = d.data; const replies = r.data || [];
-    S.current = { id, doc, replies };
+    S.current = { kind: 'doc', id, doc, replies };
 
-    $('#dMeta').innerHTML = `<b>${esc(doc.doc_number || `${doc.doc_type} 초안`)}</b>${statusBadge(doc.status)}
-      <span>${esc(doc.discipline || '')}</span><span>${(doc.zones || []).map(esc).join(' · ')}</span>`;
+    $('#dMeta').innerHTML = `<b>${esc(doc.doc_number)}</b>${statusBadge(doc.status)}<span>${esc(doc.discipline || '')}</span><span>${(doc.zones || []).map(esc).join(' · ')}</span>`;
     $('#dTitle').textContent = doc.title;
+    const flow = FLOW[doc.doc_type]; const idx = flow.indexOf(doc.status);
+    $('#dFlow').innerHTML = flow.map((s, i) => `<i class="${i < idx ? 'done' : i === idx ? 'now' : ''}">${STATUS[s]}</i>`).join('<b>›</b>');
 
-    // 진행 단계
-    const flow = FLOW[doc.doc_type];
-    const idx = flow.indexOf(doc.status);
-    $('#dFlow').innerHTML = doc.status === 'Draft' ? '<i class="now">초안 · 원청 검토대기</i>'
-      : flow.map((s, i) => `<i class="${i < idx ? 'done' : i === idx ? 'now' : ''}">${STATUS[s]}</i>`).join('<b>›</b>');
-
-    // 상태 변경 (포스코)
     const sel = $('#dStatus');
     sel.hidden = !isPosco();
-    if (isPosco()) {
-      const opts = doc.status === 'Draft' ? ['Draft'] : flow;
-      sel.innerHTML = opts.map((s) => `<option value="${s}" ${s === doc.status ? 'selected' : ''}>${STATUS[s]}</option>`).join('');
-      sel.disabled = doc.status === 'Draft';
-    }
+    if (isPosco()) sel.innerHTML = flow.map((s) => `<option value="${s}" ${s === doc.status ? 'selected' : ''}>${STATUS[s]}</option>`).join('');
     $$('[data-posco]', $('#detailDialog')).forEach((el) => { if (el !== sel) el.hidden = !isPosco(); });
 
-    // 스레드
-    const origin = `<article class="msg origin"><div class="msg-head"><span class="tag ${doc.doc_type === 'RFI' ? 'blue' : 'purple'}">${doc.status === 'Draft' ? '초안 요청' : '최초 발송'}</span>
+    const origin = `<article class="msg origin"><div class="msg-head"><span class="tag ${doc.doc_type === 'RFI' ? 'blue' : 'purple'}">최초 발송</span>
         <strong>${esc(userName(doc.created_by))}</strong>${groupTag(S.dir.get(doc.created_by)?.group_type || 'posco')}
         <span class="tag gray">${doc.source_channel === 'EMAIL' ? '메일' : '웹'}</span><span class="when">${fmt(doc.created_at)}</span></div>
         <div class="msg-body">${esc(doc.content || '(내용 없음)')}</div>
@@ -449,49 +549,50 @@
         ${x.drawing_refs || x.kakao_notified ? `<div class="msg-foot">${x.drawing_refs ? `<span>관련도면 ${esc(x.drawing_refs)}</span>` : ''}${x.kakao_notified ? '<span>카카오 알림 발송됨</span>' : ''}</div>` : ''}
       </article>`).join('');
 
-    renderInfoTab(doc);
+    renderDocInfo(doc);
     if (rebuildReply) renderReplyTab(doc);
-    if (isPosco()) renderLogTab(doc.id);
+    if (isPosco()) renderLogTab('document_id', doc.id);
   }
 
-  function renderInfoTab(doc) {
+  function renderDocInfo(doc) {
     const n = dday(doc.due_date);
     const assigned = (doc.assigned_users || []).map((id) => S.dir.get(id)).filter(Boolean);
     const extra = Object.entries(doc.custom_fields || {}).filter(([k]) => k !== 'email_subject');
+    const relatedDwg = S.dwg.filter((t) => (t.related_docs || []).includes(doc.doc_number));
     $('#tab-info').innerHTML = `
       <div class="info-section"><p class="info-label">기본 정보</p><dl class="kv">
         <dt>문서구분</dt><dd>${doc.doc_type === 'RFI' ? 'RFI (기술질의서)' : 'FCR (설계변경요청서)'}</dd>
-        <dt>문서번호</dt><dd>${esc(doc.doc_number || '미부여 (초안)')}</dd>
+        <dt>문서번호</dt><dd>${esc(doc.doc_number)}</dd>
         <dt>처리단계</dt><dd>${statusBadge(doc.status)}</dd>
         <dt>공종</dt><dd>${esc(doc.discipline || '-')}</dd>
         <dt>작업구간</dt><dd>${esc((doc.zones || []).join(', ') || '-')}</dd>
-        <dt>회신기한</dt><dd>${esc(doc.due_date || '-')}${n !== null && WAITING.includes(doc.status) ? ` <span class="tag ${n < 0 ? 'red' : n <= 3 ? 'orange' : ''}">${n < 0 ? `D+${-n}` : `D-${n}`}</span>` : ''}</dd>
+        <dt>회신기한</dt><dd>${esc(doc.due_date || '-')}${n !== null && WAITING.includes(doc.status) ? ` <span class="tag ${n < 0 ? 'red' : n <= SOON_DAYS ? 'orange' : ''}">${n < 0 ? `D+${-n}` : `D-${n}`}</span>` : ''}</dd>
         <dt>관련도면</dt><dd>${esc(doc.drawing_refs || '-')}</dd>
         <dt>등록경로</dt><dd>${doc.source_channel === 'EMAIL' ? '이메일 자동등록' : '웹 직접등록'}</dd>
         <dt>등록 / 갱신</dt><dd>${fmt(doc.created_at)}<br>${fmt(doc.updated_at)}</dd>
         ${extra.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</dd>`).join('')}
       </dl></div>
+      ${can('DWG') && relatedDwg.length ? `<div class="info-section"><p class="info-label">관련 도면배포 (${relatedDwg.length})</p>
+        ${relatedDwg.map((t) => `<div><button class="doc-link" data-open-dwg="${t.id}">${esc(t.dist_number)}</button> ${esc(t.title)} <span class="hint">${fmt(t.distributed_at, false)}</span></div>`).join('')}</div>` : ''}
       <div class="info-section"><p class="info-label">원문 · 첨부 (사내 SharePoint)</p>
         ${doc.sharepoint_ref ? `<div class="sp-ref"><span>${esc(doc.sharepoint_ref)}</span><button data-copy="${esc(doc.sharepoint_ref)}">경로 복사</button></div>`
           : '<p class="hint">등록된 SharePoint 경로가 없습니다.</p>'}
         <p class="hint">보안정책에 따라 첨부파일은 외부 DB에 저장하지 않습니다.</p></div>
       <div class="info-section"><p class="info-label">열람 권한</p>
         <div class="people">${(doc.assigned_groups || []).map(groupTag).join('') || '<span class="hint">지정 그룹 없음</span>'}</div>
+        ${doc.doc_type === 'FCR' ? '<p class="hint">FCR은 FCR 메뉴 권한이 있는 모든 계정이 열람합니다.</p>' : ''}
         <p class="info-label" style="margin-top:12px">지정 인원 (${assigned.length})</p>
         <div class="people">${assigned.map((u) => `<span class="tag ${GROUP_COLOR[u.group_type]}">${esc(u.name)} · ${esc(u.company_name)}</span>`).join('') || '<span class="hint">-</span>'}</div></div>
       ${isPosco() ? `<div class="info-section"><p class="info-label">원청 관리</p><div class="people">
-        ${doc.status === 'Draft' ? '<button class="btn primary sm" data-act="approve">번호 부여 후 발행</button>' : ''}
         <button class="btn sm" data-act="edit">정보 · 권한 수정</button>
-        ${doc.status === 'Draft' || S.me.is_admin ? '<button class="btn danger sm" data-act="delete">삭제</button>' : ''}</div></div>`
-        : doc.status === 'Draft' && doc.created_by === S.me.id ? `<div class="info-section"><div class="people">
-        <button class="btn sm" data-act="edit">초안 수정</button><button class="btn danger sm" data-act="delete">초안 삭제</button></div></div>` : ''}`;
+        ${S.me.is_admin ? '<button class="btn danger sm" data-act="delete">삭제</button>' : ''}</div></div>` : ''}`;
   }
 
-  function partnerPicker(doc) {
+  function partnerPicker(selected = [], name = 'dist') {
     const partners = [...S.dir.values()].filter((u) => u.group_type === 'partner');
     const byCo = partners.reduce((m, u) => ((m[u.company_name] ||= []).push(u), m), {});
     return `<div class="pick">${Object.entries(byCo).map(([co, us]) => `<div class="pick-group">${esc(co)}</div>${
-      us.map((u) => `<label><input type="checkbox" name="dist" value="${u.id}" ${(doc.assigned_users || []).includes(u.id) ? 'checked' : ''}>${esc(u.name)} · ${esc(u.email)}</label>`).join('')}`).join('')
+      us.map((u) => `<label><input type="checkbox" name="${name}" value="${u.id}" data-co="${esc(co)}" ${selected.includes(u.id) ? 'checked' : ''}>${esc(u.name)} · ${esc(u.email)}</label>`).join('')}`).join('')
       || '<span class="hint">등록된 협력사 사용자가 없습니다.</span>'}</div>`;
   }
 
@@ -499,18 +600,16 @@
     const g = S.me.group_type;
     let actions = ACTIONS[g] || [];
     if (doc.doc_type === 'RFI') actions = actions.filter((a) => a !== '협력사배포');
-    const el = $('#tab-reply');
-    el.innerHTML = '';
-    if (doc.status === 'Draft' && !isPosco()) { el.innerHTML = '<div class="notice">원청 검토 대기 중인 초안입니다. 발행 후 회신할 수 있습니다.</div>'; return; }
+    const el = $('#tab-reply'); el.innerHTML = '';
     if (doc.status === 'Closed') { el.innerHTML = '<div class="notice">종결된 문서입니다. 추가 의견이 필요하면 원청에 재개를 요청하세요.</div>'; if (!isPosco()) return; }
     const hint = {
       design: '설계회신 등록 시 RFI가 [회신완료]로 전환됩니다.', cm: '감리회신 등록 시 FCR이 [감리승인완료]로 전환됩니다.',
-      posco: '협력사배포 시 선택한 협력사에 열람 권한이 부여되고 FCR이 [협력사배포완료]로 전환됩니다.',
-      client: '발주처 의견은 스레드에 기록되고 관련자에게 알림이 발송됩니다.', partner: '자사 건에 대한 보완 의견을 남길 수 있습니다.',
+      posco: '협력사배포 시 선택한 협력사에 알림이 가고 FCR이 [협력사배포완료]로 전환됩니다.',
+      client: '발주처 의견은 스레드에 기록되고 관련자에게 알림이 발송됩니다.', partner: '보완 의견을 남길 수 있습니다.',
     }[g];
     el.innerHTML += `<form id="replyForm" class="form-grid one">
       <label>구분<select name="action">${actions.map((a) => `<option>${a}</option>`).join('')}</select></label>
-      <div id="distWrap" hidden><p class="info-label">배포 대상 협력사</p>${partnerPicker(doc)}</div>
+      <div id="distWrap" hidden><p class="info-label">배포 대상 협력사</p>${partnerPicker(doc.assigned_users || [])}</div>
       <label>회신 내용<textarea name="content" required placeholder="회신 내용을 입력하세요. (첨부는 SharePoint 경로로 기재)"></textarea></label>
       <label>관련도면<input name="drawing" class="text-input" placeholder="예: S-102, A-301"></label>
       <label class="check-label big"><input type="checkbox" name="kakao">카카오톡 알림 동시 발송</label>
@@ -531,9 +630,10 @@
       if (action === '협력사배포') {
         const picked = $$('input[name=dist]:checked', form).map((i) => i.value);
         if (!picked.length) throw new Error('배포할 협력사 담당자를 선택하세요.');
-        const users = [...new Set([...(doc.assigned_users || []), ...picked])];
-        const groups = [...new Set([...(doc.assigned_groups || []), 'partner'])];
-        const { error } = await db.from('documents').update({ assigned_users: users, assigned_groups: groups }).eq('id', doc.id);
+        const { error } = await db.from('documents').update({
+          assigned_users: [...new Set([...(doc.assigned_users || []), ...picked])],
+          assigned_groups: [...new Set([...(doc.assigned_groups || []), 'partner'])],
+        }).eq('id', doc.id);
         if (error) throw error;
         recipientIds = picked;
       }
@@ -545,135 +645,255 @@
       toast('회신이 등록되었습니다.');
       notifyServer({ document_id: doc.id, reply_id: data.id, kakao: form.kakao.checked, recipient_ids: recipientIds });
       form.reset();
-      await loadAll(); await refreshDetail(true);
+      await loadAll(); await refreshDoc(true);
     } catch (e) { toast(friendlyError(e), true); } finally { btn.disabled = false; }
   }
 
-  async function renderLogTab(docId) {
-    const { data } = await db.from('notification_logs').select('*').eq('document_id', docId).order('sent_at', { ascending: false }).limit(200);
-    $('#tab-log').innerHTML = (data || []).length ? data.map((l) => `<div class="log-row"><span class="tag ${l.channel === 'EMAIL' ? 'blue' : 'orange'}">${l.channel}</span>
-      <span>${esc(l.recipient)}</span><span class="tag ${l.status === 'SENT' ? 'green' : 'red'}" title="${esc(l.error || '')}">${esc(l.status)}</span><small>${fmt(l.sent_at)}</small></div>`).join('')
-      : '<p class="hint">발송 이력이 없습니다.</p>';
-  }
-
-  function switchTab(tab) {
-    $$('#dTabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-    ['info', 'reply', 'log'].forEach((t) => { $(`#tab-${t}`).hidden = t !== tab; });
-  }
-  $('#dTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) switchTab(b.dataset.tab); });
-  $('#dClose').addEventListener('click', () => $('#detailDialog').close());
-  $('#detailDialog').addEventListener('close', () => { S.current = null; history.replaceState(null, '', location.pathname); });
-  $('#dCopy').addEventListener('click', () => { navigator.clipboard?.writeText(`${CFG.APP_URL}/#doc=${S.current.id}`); toast('바로가기 링크를 복사했습니다.'); });
   $('#dStatus').addEventListener('change', async (e) => {
     const { error } = await db.from('documents').update({ status: e.target.value }).eq('id', S.current.id);
     if (error) return toast(friendlyError(error), true);
     toast(`상태를 [${STATUS[e.target.value]}](으)로 변경했습니다.`);
-    await loadAll(); refreshDetail(false);
+    await loadAll(); refreshDoc(false);
   });
+
   $('#tab-info').addEventListener('click', async (e) => {
     const c = e.target.closest('[data-copy]');
     if (c) { navigator.clipboard?.writeText(c.dataset.copy); return toast('SharePoint 경로를 복사했습니다.'); }
+    const od = e.target.closest('[data-open-dwg]'); if (od) return openDwg(od.dataset.openDwg);
+    const odoc = e.target.closest('[data-open-doc]'); if (odoc) return openDetail(odoc.dataset.openDoc);
     const a = e.target.closest('[data-act]'); if (!a) return;
-    const { doc } = S.current;
-    if (a.dataset.act === 'edit') openDocForm(doc, false);
-    if (a.dataset.act === 'approve') openDocForm(doc, true);
+    const cur = S.current;
+    if (a.dataset.act === 'edit') return cur.kind === 'dwg' ? openDwgForm(cur.t) : openDocForm(cur.doc);
     if (a.dataset.act === 'delete') {
-      if (!confirm(`${doc.doc_number || '초안'} 문서를 삭제할까요? 되돌릴 수 없습니다.`)) return;
-      const { error } = await db.from('documents').delete().eq('id', doc.id);
+      const label = cur.kind === 'dwg' ? cur.t.dist_number : cur.doc.doc_number;
+      if (!confirm(`${label} 을(를) 삭제할까요? 이력·수령기록까지 함께 삭제되며 되돌릴 수 없습니다.`)) return;
+      const { error } = await db.from(cur.kind === 'dwg' ? 'drawing_transmittals' : 'documents').delete().eq('id', cur.id);
       if (error) return toast(friendlyError(error), true);
       $('#detailDialog').close(); toast('삭제했습니다.'); loadAll();
     }
   });
 
+  /* ============================== 도면배포 상세 ============================== */
+  async function openDwg(id) { openShell('dwg', id); await refreshDwg(true); }
+
+  async function refreshDwg() {
+    const id = S.current.id;
+    const { data: t } = await db.from('drawing_transmittals').select('*, drawing_items(*), drawing_recipients(*)').eq('id', id).maybeSingle();
+    if (!t) { $('#dThread').innerHTML = '<div class="empty-state"><strong>열람 권한이 없거나 삭제된 배포입니다.</strong></div>'; return; }
+    t.drawing_items = (t.drawing_items || []).sort((a, b) => a.seq - b.seq);
+    S.current = { kind: 'dwg', id, t };
+    const st = rcptStat(t);
+
+    $('#dMeta').innerHTML = `<b>${esc(t.dist_number)}</b><span class="status ${st.total && st.done === st.total ? 'st-Closed' : 'st-Issued'}">수령 ${st.done}/${st.total}</span>
+      <span>${esc(t.discipline || '')}</span><span>${(t.zones || []).map(esc).join(' · ')}</span>`;
+    $('#dTitle').textContent = t.title;
+    $('#dFlow').innerHTML = `<i class="now">도면 ${t.drawing_items.length}매</i>`;
+    $('#dStatus').hidden = true;
+    $$('[data-posco]', $('#detailDialog')).forEach((el) => { if (el.id !== 'dStatus') el.hidden = !isPosco(); });
+
+    $('#dThread').innerHTML = `${t.drawing_items.length ? `<table class="dwg-table"><thead><tr><th>도면번호</th><th>도면명</th><th>개정</th></tr></thead><tbody>
+        ${t.drawing_items.map((i) => `<tr><td>${esc(i.drawing_no)}</td><td>${esc(i.drawing_title || '-')}</td><td class="rev">${esc(i.revision || '-')}</td></tr>`).join('')}</tbody></table>`
+      : '<div class="notice warn">도면 목록이 없습니다. 메일 양식의 "도면목록:" 아래에 한 줄씩 적어 주세요.</div>'}
+      ${t.note ? `<div class="note-box"><b>배포 사유 · 비고</b>\n${esc(t.note)}</div>` : ''}`;
+
+    // 배포 정보 탭
+    $('#tab-info').innerHTML = `
+      <div class="info-section"><p class="info-label">배포 정보</p><dl class="kv">
+        <dt>배포번호</dt><dd>${esc(t.dist_number)}</dd>
+        <dt>배포일</dt><dd>${fmt(t.distributed_at)}</dd>
+        <dt>배포자</dt><dd>${esc(userName(t.created_by))}</dd>
+        <dt>공종</dt><dd>${esc(t.discipline || '-')}</dd>
+        <dt>작업구간</dt><dd>${esc((t.zones || []).join(', ') || '-')}</dd>
+        <dt>관련 문서</dt><dd>${(t.related_docs || []).map((n) => {
+          const d = S.docs.find((x) => x.doc_number === n);
+          return d ? `<button class="doc-link" data-open-doc="${d.id}">${esc(n)}</button>` : esc(n);
+        }).join(', ') || '-'}</dd>
+        <dt>등록경로</dt><dd>${t.source_channel === 'EMAIL' ? '이메일 자동등록' : '웹 직접등록'}</dd>
+      </dl></div>
+      <div class="info-section"><p class="info-label">원본 도면 (사내 SharePoint)</p>
+        ${t.sharepoint_ref ? `<div class="sp-ref"><span>${esc(t.sharepoint_ref)}</span><button data-copy="${esc(t.sharepoint_ref)}">경로 복사</button></div>` : '<p class="hint">등록된 SharePoint 경로가 없습니다.</p>'}</div>
+      ${isPosco() ? `<div class="info-section"><p class="info-label">원청 관리</p><div class="people">
+        <button class="btn sm" data-act="edit">정보 · 협력사 수정</button>
+        ${S.me.is_admin ? '<button class="btn danger sm" data-act="delete">삭제</button>' : ''}</div></div>` : ''}`;
+
+    // 수령 현황 탭
+    const mine = myRcpt(t);
+    $('#tab-reply').innerHTML = `${(t.drawing_recipients || []).map((r) => `<div class="rcpt-row">
+        ${r.received_at ? '<span class="status st-Closed">수령</span>' : '<span class="status st-Issued">대기</span>'}
+        <b>${esc(r.company_name)}</b>${r.received_by ? `<span class="hint">${esc(userName(r.received_by))}</span>` : ''}
+        <small>${r.received_at ? fmt(r.received_at) : ''}</small>
+        ${r.note ? `<div class="rcpt-note">${esc(r.note)}</div>` : ''}</div>`).join('') || '<p class="hint">배포 협력사가 없습니다.</p>'}
+      ${isPartner() && mine && !mine.received_at ? `<form id="rcptForm" class="form-grid one" style="margin-top:18px">
+        <label>수령 의견 (선택)<textarea name="note" placeholder="예: 수령했습니다. 현장 반영 예정"></textarea></label>
+        <button class="btn primary" type="submit">수령확인</button>
+        <p class="hint">배포 메일에 회신(전체회신)해도 자동으로 수령확인됩니다.</p></form>` : ''}`;
+    $('#rcptForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const { error } = await db.rpc('confirm_drawing_receipt', { p_transmittal: t.id, p_note: e.target.note.value });
+      if (error) return toast(friendlyError(error), true);
+      toast('수령확인되었습니다.');
+      notifyServer({ transmittal_id: t.id, event: 'receipt' });
+      await loadAll(); refreshDwg();
+    });
+
+    if (isPosco()) renderLogTab('transmittal_id', t.id);
+  }
+
   /* ============================== 등록 / 수정 폼 ============================== */
-  function nextNumber(type) {
+  function nextNumber(prefix, list, field) {
     const y = new Date().getFullYear();
-    const nums = S.docs.map((d) => d.doc_number).filter((n) => n && n.startsWith(`${type}-${y}-`)).map((n) => +n.split('-')[2]);
-    return `${type}-${y}-${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, '0')}`;
+    const nums = list.map((d) => d[field]).filter((n) => n && n.startsWith(`${prefix}-${y}-`)).map((n) => +n.split('-')[2]);
+    return `${prefix}-${y}-${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, '0')}`;
   }
 
   function recipientPicker(doc) {
     const sel = new Set(doc?.assigned_users || []);
-    const groups = Object.keys(GROUPS);
     return `<div class="full"><p class="info-label">열람 그룹 (수신·참조)</p><div class="checks">
-      ${groups.map((g) => `<label class="check-label big"><input type="checkbox" name="grp" value="${g}" ${(doc?.assigned_groups || ['posco']).includes(g) ? 'checked' : ''} ${g === 'posco' ? 'disabled checked' : ''}>${GROUPS[g]}</label>`).join('')}</div></div>
-      <div class="full"><p class="info-label">지정 인원 (알림 수신 · 협력사는 지정된 회사만 열람)</p><div class="pick">
-      ${groups.map((g) => {
+      ${Object.keys(GROUPS).map((g) => `<label class="check-label big"><input type="checkbox" name="grp" value="${g}" ${(doc?.assigned_groups || ['posco']).includes(g) ? 'checked' : ''} ${g === 'posco' ? 'disabled checked' : ''}>${GROUPS[g]}</label>`).join('')}</div></div>
+      <div class="full"><p class="info-label">지정 인원 (알림 수신)</p><div class="pick">
+      ${Object.keys(GROUPS).map((g) => {
         const us = [...S.dir.values()].filter((u) => u.group_type === g);
         return us.length ? `<div class="pick-group">${GROUPS[g]}</div>${us.map((u) => `<label><input type="checkbox" name="usr" value="${u.id}" data-g="${g}" ${sel.has(u.id) ? 'checked' : ''}>${esc(u.name)} · ${esc(u.company_name)}</label>`).join('')}` : '';
       }).join('')}</div></div>`;
   }
 
-  function openDocForm(doc = null, approve = false) {
-    S.editing = { doc, approve };
-    const partner = S.me.group_type === 'partner';
-    const type = doc?.doc_type || 'RFI';
-    $('#formTitle').textContent = approve ? '초안 검토 · 번호 부여 후 발행' : doc ? '문서 정보 수정' : partner ? 'RFI / FCR 초안 요청' : 'RFI / FCR 신규 등록';
-    $('#formSubmit').textContent = approve ? '발행' : doc ? '저장' : partner ? '초안 요청' : '등록';
-    $('#kakaoWrap').hidden = !!doc && !approve;
-    $('#formKakao').checked = false;
-    const discs = [...new Set([...CFG.DISCIPLINES, ...S.docs.map((d) => d.discipline).filter(Boolean)])];
+  const discOptions = () => [...new Set([...CFG.DISCIPLINES, ...S.docs.map((d) => d.discipline).filter(Boolean)])]
+    .map((d) => `<option value="${esc(d)}">`).join('');
+
+  function openDocForm(doc = null) {
+    S.editing = { kind: 'doc', doc };
+    const types = ['RFI', 'FCR'].filter(can);
+    const type = doc?.doc_type || types[0];
+    $('#formTitle').textContent = doc ? '문서 정보 수정' : 'RFI / FCR 신규 등록';
+    $('#formSubmit').textContent = doc ? '저장' : '등록';
+    $('#kakaoWrap').hidden = !!doc; $('#formKakao').checked = false;
     $('#formBody').innerHTML = `<div class="form-grid">
-      <label>문서구분<select name="doc_type" ${doc ? 'disabled' : ''}><option value="RFI" ${type === 'RFI' ? 'selected' : ''}>RFI (기술질의서)</option><option value="FCR" ${type === 'FCR' ? 'selected' : ''}>FCR (설계변경요청서)</option></select></label>
-      ${partner ? '<div class="hint">문서번호는 원청 검토 후 부여됩니다.</div>'
-        : `<label>문서번호<input name="doc_number" class="text-input" required pattern="(RFI|FCR)-\\d{4}-\\d{3,4}" value="${esc(doc?.doc_number || nextNumber(type))}"></label>`}
+      <label>문서구분<select name="doc_type" ${doc ? 'disabled' : ''}>${types.map((t) => `<option value="${t}" ${t === type ? 'selected' : ''}>${t === 'RFI' ? 'RFI (기술질의서)' : 'FCR (설계변경요청서)'}</option>`).join('')}</select></label>
+      <label>문서번호<input name="doc_number" class="text-input" required pattern="(RFI|FCR)-\\d{4}-\\d{3,4}" value="${esc(doc?.doc_number || nextNumber(type, S.docs, 'doc_number'))}"></label>
       <label class="full">제목<input name="title" class="text-input" required value="${esc(doc?.title || '')}" placeholder="예: C1구간 지하층 코어 벽체 개구부 변경 요청"></label>
-      <label>공종<input name="discipline" class="text-input" list="discList" value="${esc(doc?.discipline || '')}"><datalist id="discList">${discs.map((d) => `<option value="${esc(d)}">`).join('')}</datalist></label>
+      <label>공종<input name="discipline" class="text-input" list="discList" value="${esc(doc?.discipline || '')}"><datalist id="discList">${discOptions()}</datalist></label>
       <label>작업구간 (쉼표 구분)<input name="zones" class="text-input" value="${esc((doc?.zones || []).join(', '))}" placeholder="C1, C2"></label>
-      <label>회신기한<input name="due_date" type="date" class="text-input" value="${esc(doc?.due_date || '')}"></label>
+      <label>회신기한 (기본: 오늘+${DUE_DAYS}일)<input name="due_date" type="date" class="text-input" value="${esc(doc?.due_date || kstDate(DUE_DAYS))}"></label>
       <label>관련도면<input name="drawing_refs" class="text-input" value="${esc(doc?.drawing_refs || '')}" placeholder="S-102, S-105"></label>
       <label class="full">사내 SharePoint 경로<input name="sharepoint_ref" class="text-input" value="${esc(doc?.sharepoint_ref || '')}" placeholder="BIM주간회의자료/FCR_008"></label>
       <label class="full">내용요약<textarea name="content" required>${esc(doc?.content || '')}</textarea></label>
-      ${partner ? '' : recipientPicker(doc)}
-      <p class="hint full">${partner ? '초안은 원청(포스코이앤씨) 검토 후 공식 발행됩니다.' : '웹 등록은 사내 결재 완료 건만 진행하세요. 일반적으로는 결재 후 메일 발송(참조: inbound@srp-pmis.kr)으로 자동 등록됩니다.'}</p></div>`;
+      ${recipientPicker(doc)}
+      <p class="hint full">웹 등록은 사내 결재 완료 건만 진행하세요. 일반적으로는 결재 후 메일 발송(참조: ${esc(CFG.INBOUND_ADDRESS)})으로 자동 등록됩니다.</p></div>`;
     const typeSel = $('#formBody [name=doc_type]'); const numIn = $('#formBody [name=doc_number]');
-    typeSel.addEventListener('change', () => { if (numIn && !doc) numIn.value = nextNumber(typeSel.value); });
+    typeSel.addEventListener('change', () => { if (!doc) numIn.value = nextNumber(typeSel.value, S.docs, 'doc_number'); });
     $('#formDialog').showModal();
   }
 
-  $('#newDocBtn').addEventListener('click', () => openDocForm());
+  function openDwgForm(t = null) {
+    S.editing = { kind: 'dwg', t };
+    $('#formTitle').textContent = t ? '도면배포 수정' : '도면배포 등록';
+    $('#formSubmit').textContent = t ? '저장' : '배포 등록';
+    $('#kakaoWrap').hidden = false; $('#formKakao').checked = false;
+    const lines = (t?.drawing_items || []).map((i) => [i.drawing_no, i.drawing_title || '', i.revision || ''].join(' | ')).join('\n');
+    const companies = (t?.drawing_recipients || []).map((r) => r.company_name);
+    const selected = [...S.dir.values()].filter((u) => u.group_type === 'partner' && companies.includes(u.company_name)).map((u) => u.id);
+    $('#formBody').innerHTML = `<div class="form-grid">
+      <label>배포번호<input name="dist_number" class="text-input" required pattern="DWG-\\d{4}-\\d{3,4}" value="${esc(t?.dist_number || nextNumber('DWG', S.dwg, 'dist_number'))}" ${t ? 'readonly' : ''}></label>
+      <label>관련 문서 (쉼표 구분)<input name="related_docs" class="text-input" value="${esc((t?.related_docs || []).join(', '))}" placeholder="FCR-2026-008"></label>
+      <label class="full">제목<input name="title" class="text-input" required value="${esc(t?.title || '')}" placeholder="예: C1구간 코어 벽체 개정도면 배포"></label>
+      <label>공종<input name="discipline" class="text-input" list="discList" value="${esc(t?.discipline || '')}"><datalist id="discList">${discOptions()}</datalist></label>
+      <label>작업구간 (쉼표 구분)<input name="zones" class="text-input" value="${esc((t?.zones || []).join(', '))}"></label>
+      <label class="full">도면 목록 (한 줄에 한 장: 도면번호 | 도면명 | 개정)<textarea name="drawings" required placeholder="S-102 | 지하2층 코어 벽체 평면도 | Rev.2&#10;S-105 | 코어 벽체 단면 상세 | Rev.1">${esc(lines)}</textarea></label>
+      <label class="full">사내 SharePoint 경로<input name="sharepoint_ref" class="text-input" value="${esc(t?.sharepoint_ref || '')}"></label>
+      <label class="full">배포 사유 · 비고<textarea name="note">${esc(t?.note || '')}</textarea></label>
+      <div class="full"><p class="info-label">배포 협력사 (선택한 담당자의 회사가 수령 대상)</p>${partnerPicker(selected, 'dwgusr')}</div>
+      ${t ? '<p class="hint full">이미 수령확인된 협력사 기록은 유지됩니다. 협력사를 해제하면 해당 회사 수령 기록이 삭제됩니다.</p>' : ''}</div>`;
+    $('#formDialog').showModal();
+  }
+
+  function parseDrawingLines(text = '') {
+    return text.split('\n').map((l) => l.trim()).filter(Boolean).map((l, i) => {
+      let parts = l.split(/\s*[|\t]\s*/); if (parts.length === 1) parts = l.split(/\s{2,}/);
+      const [no, title = '', rev = ''] = parts;
+      return { seq: i + 1, drawing_no: no.trim(), drawing_title: title.trim() || null, revision: rev.trim() || null };
+    }).filter((d) => d.drawing_no);
+  }
+
+  $('#newDocBtn').addEventListener('click', () => (isDwgView() ? openDwgForm() : openDocForm()));
   $$('[data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
 
   $('#docForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const f = $('#formBody'); const { doc, approve } = S.editing;
-    const v = (n) => f.querySelector(`[name=${n}]`)?.value.trim();
-    const partner = S.me.group_type === 'partner';
-    const type = doc?.doc_type || v('doc_type');
-    const row = {
-      title: v('title'), discipline: v('discipline') || null,
-      zones: (v('zones') || '').split(/[,\s/]+/).map((z) => z.trim()).filter(Boolean),
-      due_date: v('due_date') || null, drawing_refs: v('drawing_refs') || null,
-      sharepoint_ref: v('sharepoint_ref') || null, content: v('content'),
-    };
-    if (!partner) {
-      row.doc_number = v('doc_number').toUpperCase();
-      const users = $$('input[name=usr]:checked', f).map((i) => i.value);
-      const groups = new Set(['posco', ...$$('input[name=grp]:checked', f).map((i) => i.value)]);
-      $$('input[name=usr]:checked', f).forEach((i) => groups.add(i.dataset.g));
-      row.assigned_users = [...new Set([...(doc ? [doc.created_by].filter(Boolean) : [S.me.id]), ...users])];
-      row.assigned_groups = [...groups];
-    }
     const btn = $('#formSubmit'); btn.disabled = true;
     try {
-      let saved;
-      if (doc) {
-        if (approve) row.status = type === 'RFI' ? 'Issued' : 'CM_Review';
-        const { data, error } = await db.from('documents').update(row).eq('id', doc.id).select().single();
-        if (error) throw error; saved = data;
-      } else {
-        Object.assign(row, { doc_type: type, created_by: S.me.id, source_channel: 'WEB' });
-        if (partner) Object.assign(row, { status: 'Draft', doc_number: null, assigned_users: [S.me.id], assigned_groups: ['partner'] });
-        else row.status = type === 'RFI' ? 'Issued' : 'CM_Review';
-        const { data, error } = await db.from('documents').insert(row).select().single();
-        if (error) throw error; saved = data;
-      }
-      $('#formDialog').close();
-      toast(approve ? '발행되었습니다.' : doc ? '저장되었습니다.' : partner ? '초안이 요청되었습니다.' : '등록되었습니다.');
-      if (!doc || approve) notifyServer({ document_id: saved.id, kakao: $('#formKakao').checked });
-      await loadAll(); openDetail(saved.id);
+      if (S.editing.kind === 'dwg') await saveDwg(); else await saveDoc();
     } catch (err) { toast(friendlyError(err), true); } finally { btn.disabled = false; }
   });
+
+  const fv = (n) => $(`#formBody [name=${n}]`)?.value.trim();
+  const splitList = (v) => (v || '').split(/[,\s/]+/).map((z) => z.trim()).filter(Boolean);
+
+  async function saveDoc() {
+    const { doc } = S.editing; const f = $('#formBody');
+    const type = doc?.doc_type || fv('doc_type');
+    const groups = new Set(['posco', ...$$('input[name=grp]:checked', f).map((i) => i.value)]);
+    $$('input[name=usr]:checked', f).forEach((i) => groups.add(i.dataset.g));
+    const row = {
+      doc_number: fv('doc_number').toUpperCase(), title: fv('title'), discipline: fv('discipline') || null,
+      zones: splitList(fv('zones')), due_date: fv('due_date') || null, drawing_refs: fv('drawing_refs') || null,
+      sharepoint_ref: fv('sharepoint_ref') || null, content: fv('content'),
+      assigned_users: [...new Set([doc ? doc.created_by : S.me.id, ...$$('input[name=usr]:checked', f).map((i) => i.value)].filter(Boolean))],
+      assigned_groups: [...groups],
+    };
+    let saved;
+    if (doc) {
+      const { data, error } = await db.from('documents').update(row).eq('id', doc.id).select().single();
+      if (error) throw error; saved = data;
+    } else {
+      Object.assign(row, { doc_type: type, created_by: S.me.id, source_channel: 'WEB', status: type === 'RFI' ? 'Issued' : 'CM_Review' });
+      const { data, error } = await db.from('documents').insert(row).select().single();
+      if (error) throw error; saved = data;
+      notifyServer({ document_id: saved.id, kakao: $('#formKakao').checked });
+    }
+    $('#formDialog').close(); toast(doc ? '저장되었습니다.' : '등록되었습니다.');
+    await loadAll(); openDetail(saved.id);
+  }
+
+  async function saveDwg() {
+    const { t } = S.editing; const f = $('#formBody');
+    const items = parseDrawingLines(fv('drawings'));
+    if (!items.length) throw new Error('도면 목록을 한 줄 이상 입력하세요.');
+    const picked = $$('input[name=dwgusr]:checked', f);
+    const companies = [...new Set(picked.map((i) => i.dataset.co))];
+    const row = {
+      title: fv('title'), discipline: fv('discipline') || null, zones: splitList(fv('zones')),
+      related_docs: (fv('related_docs').toUpperCase().match(/(RFI|FCR)-\d{4}-\d{3,4}/g) || []),
+      sharepoint_ref: fv('sharepoint_ref') || null, note: fv('note') || null,
+      assigned_users: [...new Set([t ? t.created_by : S.me.id, ...(t?.assigned_users || []), ...picked.map((i) => i.value)].filter(Boolean))],
+    };
+    let id = t?.id; let newCompanies = companies;
+    if (t) {
+      const { error } = await db.from('drawing_transmittals').update(row).eq('id', t.id);
+      if (error) throw error;
+      await db.from('drawing_items').delete().eq('transmittal_id', t.id);
+      const had = (t.drawing_recipients || []).map((r) => r.company_name);
+      const removed = had.filter((c) => !companies.includes(c));
+      newCompanies = companies.filter((c) => !had.includes(c));
+      if (removed.length) await db.from('drawing_recipients').delete().eq('transmittal_id', t.id).in('company_name', removed);
+    } else {
+      const { data, error } = await db.from('drawing_transmittals').insert({
+        ...row, dist_number: fv('dist_number').toUpperCase(), created_by: S.me.id, source_channel: 'WEB',
+      }).select().single();
+      if (error) throw error; id = data.id;
+    }
+    let r = await db.from('drawing_items').insert(items.map((i) => ({ ...i, transmittal_id: id })));
+    if (r.error) throw r.error;
+    if (newCompanies.length) {
+      r = await db.from('drawing_recipients').insert(newCompanies.map((c) => ({ transmittal_id: id, company_name: c })));
+      if (r.error) throw r.error;
+    }
+    if (newCompanies.length) {
+      const ids = picked.filter((i) => newCompanies.includes(i.dataset.co)).map((i) => i.value);
+      notifyServer({ transmittal_id: id, event: t ? 'redistribute' : 'distribute', recipient_ids: ids, kakao: $('#formKakao').checked });
+    }
+    $('#formDialog').close(); toast(t ? '저장되었습니다.' : '배포 등록되었습니다.');
+    await loadAll(); openDwg(id);
+  }
 
   /* ============================== 사용자 관리 ============================== */
   let USERS = [];
@@ -685,18 +905,22 @@
   function renderUsers() {
     const g = $('#uGroup').value; const q = $('#uSearch').value.trim().toLowerCase();
     const list = USERS.filter((u) => (!g || u.group_type === g) && (!q || `${u.name} ${u.company_name} ${u.email}`.toLowerCase().includes(q)));
-    $('#usersTable').innerHTML = `<table class="records-table"><thead><tr><th>이름 · 이메일</th><th>그룹 · 회사</th><th>알림</th><th>상태</th></tr></thead><tbody>
-      ${list.map((u) => `<tr class="record-row" data-uid="${u.id}"><td><div class="record-title">${esc(u.name)}${u.is_admin ? ' <span class="tag blue">관리자</span>' : ''}</div><div class="record-summary">${esc(u.email)} ${u.phone_number ? `· ${esc(u.phone_number)}` : ''}</div></td>
-      <td class="topic-cell">${groupTag(u.group_type)}<small>${esc(u.company_name)}</small></td>
-      <td class="topic-cell">${u.notify_email ? '<span class="tag blue">메일</span>' : ''} ${u.notify_kakao ? '<span class="tag orange">카카오</span>' : ''}</td>
-      <td class="page-cell">${u.is_active ? (u.auth_user_id ? '<span class="tag green">가입완료</span>' : '<span class="tag">가입대기</span>') : '<span class="tag red">비활성</span>'}</td></tr>`).join('')}
-      </tbody></table>`;
+    $('#usersTable').innerHTML = `<table class="records-table"><thead><tr><th>이름 · 이메일</th><th>그룹 · 회사</th><th>메뉴 권한 · 알림</th><th>상태</th></tr></thead><tbody>
+      ${list.map((u) => {
+        const menus = u.is_admin ? ['RFI', 'FCR', 'DWG'] : (u.menu_perms || []);
+        return `<tr class="record-row" data-uid="${u.id}"><td><div class="record-title">${esc(u.name)}${u.is_admin ? ' <span class="tag blue">최고관리자</span>' : ''}</div><div class="record-summary">${esc(u.email)} ${u.phone_number ? `· ${esc(u.phone_number)}` : ''}</div></td>
+        <td class="topic-cell">${groupTag(u.group_type)}<small>${esc(u.company_name)}</small></td>
+        <td class="topic-cell"><div class="menu-tags">${menus.map((m) => `<span class="tag purple">${esc(MENUS[m] || m)}</span>`).join('') || '<span class="tag red">메뉴 없음</span>'}</div>
+          <div class="menu-tags">${u.notify_email ? '<span class="tag blue">메일</span>' : ''}${u.notify_kakao ? '<span class="tag orange">카카오</span>' : ''}</div></td>
+        <td class="page-cell">${u.is_active ? (u.auth_user_id ? '<span class="tag green">가입완료</span>' : '<span class="tag">가입대기</span>') : '<span class="tag red">비활성</span>'}</td></tr>`;
+      }).join('')}</tbody></table>`;
   }
   $('#uGroup').innerHTML = `<option value="">그룹 전체</option>${Object.entries(GROUPS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}`;
   $('#uGroup').addEventListener('change', renderUsers);
   $('#uSearch').addEventListener('input', debounce(renderUsers, 150));
 
   let editingUser = null;
+  const setMenuChecks = (menus) => $$('#userForm input[name=menu]').forEach((i) => { i.checked = menus.includes(i.value); });
   function openUserForm(u = null) {
     editingUser = u;
     const f = $('#userForm');
@@ -706,17 +930,23 @@
     f.group_type.value = u?.group_type || 'partner'; f.phone_number.value = u?.phone_number || '';
     f.notify_email.checked = u ? u.notify_email : true; f.notify_kakao.checked = !!u?.notify_kakao;
     f.is_admin.checked = !!u?.is_admin; f.is_active.checked = u ? u.is_active : true;
+    setMenuChecks(u?.menu_perms || DEFAULT_MENUS[f.group_type.value]);
     $('#userDialog').showModal();
   }
+  $('#userForm').group_type.addEventListener('change', (e) => setMenuChecks(DEFAULT_MENUS[e.target.value]));
   $('#addUserBtn').addEventListener('click', () => openUserForm());
   $('#usersTable').addEventListener('click', (e) => { const r = e.target.closest('[data-uid]'); if (r) openUserForm(USERS.find((u) => u.id === r.dataset.uid)); });
   $('#userForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
+    if (editingUser?.id === S.me.id && (!f.is_admin.checked || !f.is_active.checked)) {
+      return toast('본인 계정의 최고관리자·활성 설정은 해제할 수 없습니다.', true);
+    }
     const row = {
       name: f.name.value.trim(), email: f.email.value.trim().toLowerCase(), company_name: f.company_name.value.trim(),
       group_type: f.group_type.value, phone_number: f.phone_number.value.trim() || null,
       notify_email: f.notify_email.checked, notify_kakao: f.notify_kakao.checked, is_admin: f.is_admin.checked, is_active: f.is_active.checked,
+      menu_perms: $$('input[name=menu]:checked', f).map((i) => i.value),
     };
     const q = editingUser ? db.from('users').update(row).eq('id', editingUser.id) : db.from('users').insert(row);
     const { error } = await q;
@@ -727,14 +957,15 @@
   /* ============================== 알림 설정 ============================== */
   function renderSettings() {
     const me = S.me;
-    $('#profileBox').innerHTML = `<b>${esc(me.name)}</b> · ${esc(me.email)}<br>${esc(me.company_name)} · ${GROUPS[me.group_type]}${me.is_admin ? ' · 관리자' : ''}`;
+    $('#profileBox').innerHTML = `<b>${esc(me.name)}</b> · ${esc(me.email)}<br>${esc(me.company_name)} · ${GROUPS[me.group_type]}${me.is_admin ? ' · 최고관리자' : ''}
+      <br>메뉴: ${S.menus.map((m) => MENUS[m]).join(', ') || '없음'}`;
     $('#sEmail').checked = me.notify_email; $('#sKakao').checked = me.notify_kakao; $('#sPhone').value = me.phone_number || '';
   }
   $('#settingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const { error } = await db.rpc('update_my_notify', { p_email: $('#sEmail').checked, p_kakao: $('#sKakao').checked, p_phone: $('#sPhone').value });
     if (error) return toast(friendlyError(error), true);
-    const { data } = await db.rpc('my_profile'); S.me = data[0];
+    const { data } = await db.rpc('my_profile'); applyProfile(data[0]);
     toast('알림 설정을 저장했습니다.');
   });
 
