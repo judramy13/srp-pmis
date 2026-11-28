@@ -243,3 +243,14 @@ dialog::backdrop{background:#1e34565c;backdrop-filter:blur(4px)}
 @keyframes rowok{0%{background:#dff3e6}100%{background:transparent}}
 @keyframes rowfail{0%{background:#fde2e1}100%{background:transparent}}
 .pad-x{padding:12px 20px 16px}
+
+/* ---------- v2.3: 그룹·권한 관리 ---------- */
+.group-grid{min-width:1400px}
+.group-grid select{max-width:130px}
+.color-blue{color:#2f63c4}.color-purple{color:#7c64ad}.color-teal{color:#2f8577}.color-orange{color:#a7732f}.color-green{color:#3f8758}.color-red{color:#c2463f}
+.group-grid th{text-align:center;vertical-align:middle;line-height:1.35}
+.group-grid th.grp-h{border-bottom:1px solid #e1e8f3;color:#4c6489}
+.group-grid input.num{width:64px;min-width:56px;text-align:center}
+.group-grid input[name=name]{min-width:120px}
+.legend{padding:16px 22px 20px;border-top:1px solid var(--line);background:#fafcff}
+.legend p{margin:0 0 8px;font-size:13px;line-height:1.75;color:#55688a}.legend b{color:#2c4263;margin-right:6px}

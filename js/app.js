@@ -1,5 +1,5 @@
-/* 서리풀 북측 RFI / FCR / 도면배포 PMIS — 프론트엔드 v2.2 (Vanilla JS + Supabase) */
-window.PMIS_VERSION = '2.2';
+/* 서리풀 북측 RFI / FCR / 도면배포 PMIS — 프론트엔드 v2.3 (Vanilla JS + Supabase) */
+window.PMIS_VERSION = '2.3';
 'use strict';
 (() => {
   const CFG = window.PMIS_CONFIG;
@@ -8,11 +8,23 @@ window.PMIS_VERSION = '2.2';
   });
 
   /* ============================== 상수 ============================== */
-  const GROUPS = { posco: '포스코이앤씨', cm: '감리단', design: '설계사무소', client: '발주처', partner: '협력사' };
-  const GROUP_COLOR = { posco: 'blue', cm: 'purple', design: 'teal', client: 'orange', partner: 'green' };
+  // 그룹은 DB(groups)에서 불러와 채움 — 그룹·권한 관리 화면에서 추가·수정·삭제
+  const GROUPS = {};          // code → 그룹명
+  const GROUP_COLOR = {};     // code → 색
+  const GRP = {};             // code → 그룹 권한 전체
+  const REPLY_LABELS = ['설계회신', '감리회신', '발주처의견', '원청의견', '보완요청'];
+  const REPLY_HINT = {
+    설계회신: '설계회신 등록 시 RFI가 [회신완료]로 전환됩니다.', 감리회신: '감리회신 등록 시 FCR이 [감리승인완료]로 전환됩니다.',
+    협력사배포: '선택한 회사에 알림이 가고 FCR이 [협력사배포완료]로 전환됩니다.',
+    발주처의견: '의견은 스레드에 기록되고 관련자에게 알림이 발송됩니다.', 원청의견: '의견은 스레드에 기록되고 관련자에게 알림이 발송됩니다.',
+    보완요청: '보완 요청은 스레드에 기록되고 관련자에게 알림이 발송됩니다.',
+  };
+  const COLORS = { blue: '파랑', purple: '보라', teal: '청록', orange: '주황', green: '초록', red: '빨강', gray: '회색' };
+  const RFI_SCOPE = { all: '전체', assigned: '지정된 건', company: '같은 회사 지정 건' };
+  const DWG_SCOPE = { all: '전체', company: '자사 수신 건' };
   const MENUS = { RFI: 'RFI 기술질의', FCR: 'FCR 설계변경', DWG: '도면배포현황' };
   // DB default_menus() 와 동일
-  const DEFAULT_MENUS = { posco: ['RFI', 'FCR', 'DWG'], partner: ['FCR', 'DWG'], cm: ['RFI', 'FCR'], design: ['RFI', 'FCR'], client: ['RFI', 'FCR'] };
+  const DEFAULT_MENUS = {};    // code → 기본 메뉴
   const STATUS = {
     Draft: '초안', Issued: '발송됨', Answered: '회신완료', Closed: '종결',
     CM_Review: '감리검토중', CM_Approved: '감리승인완료', Distributed: '협력사배포완료',
@@ -21,13 +33,9 @@ window.PMIS_VERSION = '2.2';
   const WAITING = ['Issued', 'CM_Review'];
   const DUE_DAYS = 7;          // 회신기한 기본값 (발송일 + 7일)
   const SOON_DAYS = 7;         // '임박' 표시 기준 (회신기한 7일 이내)
-  const ACTIONS = {
-    posco: ['원청의견', '협력사배포', '보완요청'], cm: ['감리회신', '보완요청'],
-    design: ['설계회신', '보완요청'], client: ['발주처의견'], partner: ['보완요청'],
-  };
   const ACTION_COLOR = { 설계회신: 'teal', 감리회신: 'purple', 협력사배포: 'green', 발주처의견: 'orange', 보완요청: 'red', 원청의견: 'blue' };
   const ROLES = { user: '일반사용자', admin: '관리자', super: '최고관리자' };
-  const VIEW_LABEL = { all: '전체 현황', RFI: 'RFI 기술질의', FCR: 'FCR 설계변경', DWG: '도면배포현황', users: '사용자 관리', settings: '알림 설정' };
+  const VIEW_LABEL = { groups: '그룹·권한 관리', all: '전체 현황', RFI: 'RFI 기술질의', FCR: 'FCR 설계변경', DWG: '도면배포현황', users: '사용자 관리', settings: '알림 설정' };
 
   const ICONS = {
     building: '<svg viewBox="0 0 36 36" fill="none"><path d="M3 31h30" stroke="white" stroke-width="2.2" stroke-linecap="round"/><path d="M6 30V13l11-5v22M18 30V4l12 5v21" fill="#fff"/><path d="M21 12h5M21 17h5M21 22h5M9 17h5M9 22h5" stroke="#2563eb" stroke-width="1.6"/></svg>',
@@ -43,6 +51,7 @@ window.PMIS_VERSION = '2.2';
     reset: 'M4 4v6h6M20 20v-6h-6M5 15a8 8 0 0 0 14 2M19 9A8 8 0 0 0 5 7',
     link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
     open: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
+    shield: 'M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6l-8-3zM9 12l2 2 4-4',
   };
 
   /* ============================== 상태 ============================== */
@@ -56,8 +65,14 @@ window.PMIS_VERSION = '2.2';
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const isPosco = () => S.me?.group_type === 'posco';
-  const isPartner = () => S.me?.group_type === 'partner';
+  const myGrp = () => GRP[S.me?.group_type] || {};
+  // 등록·상태관리 권한 (최고관리자 포함)
+  const isPosco = () => S.me?.role === 'super' || !!myGrp().can_manage;
+  // 도면배포를 '자사 수신 건'만 보는 계정 (협력사 시점)
+  const isPartner = () => !isPosco() && myGrp().dwg_scope === 'company';
+  const canReceive = () => !!myGrp().can_receive_dwg;
+  const manageCodes = () => Object.values(GRP).filter((g) => g.can_manage).map((g) => g.code);
+  const receiverUser = (u) => !!GRP[u.group_type]?.can_receive_dwg;
   const isSuper = () => S.me?.role === 'super';
   const isAdmin = () => ['admin', 'super'].includes(S.me?.role);
   const activeUsers = () => [...S.dir.values()].filter((u) => u.is_active !== false && !u.deleted_at);
@@ -72,7 +87,16 @@ window.PMIS_VERSION = '2.2';
   const userName = (id) => { const u = S.dir.get(id); return u ? `${u.name} (${u.company_name})${u.deleted_at ? ' · 삭제된 사용자' : ''}` : '알 수 없음'; };
   const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
   const statusBadge = (s) => `<span class="status st-${esc(s)}">${esc(STATUS[s] || s)}</span>`;
-  const groupTag = (g) => `<span class="tag ${GROUP_COLOR[g] || ''}">${esc(GROUPS[g] || g)}</span>`;
+  const groupTag = (g) => `<span class="tag ${GROUP_COLOR[g] || 'gray'}">${esc(GROUPS[g] || '(삭제된 그룹)')}</span>`;
+
+  async function loadGroups() {
+    const { data, error } = await db.from('groups').select('*').order('sort').order('name');
+    if (error) { toast(friendlyError(error), true); return; }
+    [GROUPS, GROUP_COLOR, GRP, DEFAULT_MENUS].forEach((o) => Object.keys(o).forEach((k) => delete o[k]));
+    data.forEach((g) => { GROUPS[g.code] = g.name; GROUP_COLOR[g.code] = g.color; GRP[g.code] = g; DEFAULT_MENUS[g.code] = g.default_menus || []; });
+    const cur = $('#uGroup').value;
+    $('#uGroup').innerHTML = `<option value="">그룹 전체</option>${data.map((g) => `<option value="${g.code}" ${g.code === cur ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}`;
+  }
 
   function paintIcons(root = document) {
     $$('[data-icon]', root).forEach((el) => {
@@ -180,6 +204,7 @@ window.PMIS_VERSION = '2.2';
     if (error || !me || !me.is_active) return showAuth('unreg');
     S.booted = true;
     $('#authScreen').hidden = true; $('#app').hidden = false;
+    await loadGroups();
     applyProfile(me);
     paintIcons();
     await loadAll();
@@ -285,7 +310,7 @@ window.PMIS_VERSION = '2.2';
   }
 
   function render() {
-    if (['users', 'settings'].includes(S.view)) return;
+    if (['users', 'settings', 'groups'].includes(S.view)) return;
     renderCounts(); renderKpi(); renderTabs(); renderFilters(); renderTable();
   }
 
@@ -434,7 +459,8 @@ window.PMIS_VERSION = '2.2';
     S.view = view; S.tab = 'all'; S.page = 1; S.disc = ''; S.zone = '';
     $$('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
     $('#viewLabel').textContent = VIEW_LABEL[view];
-    $('#listView').hidden = ['users', 'settings'].includes(view);
+    $('#listView').hidden = ['users', 'settings', 'groups'].includes(view);
+    $('#groupsView').hidden = view !== 'groups';
     $('#usersView').hidden = view !== 'users';
     $('#settingsView').hidden = view !== 'settings';
     const titles = {
@@ -450,6 +476,7 @@ window.PMIS_VERSION = '2.2';
     $('#newDocLabel').textContent = view === 'DWG' ? '배포 등록' : '신규 등록';
     $('#newDocBtn').hidden = !isPosco();
     if (view === 'users') loadUsers();
+    if (view === 'groups') loadGroupsView();
     if (view === 'settings') renderSettings();
     render();
   }
@@ -594,34 +621,29 @@ window.PMIS_VERSION = '2.2';
   }
 
   function partnerPicker(selected = [], name = 'dist') {
-    const partners = activeUsers().filter((u) => u.group_type === 'partner');
+    const partners = activeUsers().filter(receiverUser);
     const byCo = partners.reduce((m, u) => ((m[u.company_name] ||= []).push(u), m), {});
     return `<div class="pick">${Object.entries(byCo).map(([co, us]) => `<div class="pick-group">${esc(co)}</div>${
       us.map((u) => `<label><input type="checkbox" name="${name}" value="${u.id}" data-co="${esc(co)}" ${selected.includes(u.id) ? 'checked' : ''}>${esc(u.name)} · ${esc(u.email)}</label>`).join('')}`).join('')
-      || '<span class="hint">등록된 협력사 사용자가 없습니다.</span>'}</div>`;
+      || '<span class="hint">도면 수령확인 권한이 있는 그룹의 사용자가 없습니다.</span>'}</div>`;
   }
 
   function renderReplyTab(doc) {
-    const g = S.me.group_type;
-    let actions = ACTIONS[g] || [];
-    if (doc.doc_type === 'RFI') actions = actions.filter((a) => a !== '협력사배포');
+    let actions = S.me.role === 'super' ? [...REPLY_LABELS] : [...(myGrp().reply_actions || [])];
+    if (isPosco() && doc.doc_type === 'FCR') actions.splice(1, 0, '협력사배포');
+    if (!actions.length) { $('#tab-reply').innerHTML = '<div class="notice">이 그룹은 웹 회신 권한이 없습니다.</div>'; return; }
     const el = $('#tab-reply'); el.innerHTML = '';
     if (doc.status === 'Closed') { el.innerHTML = '<div class="notice">종결된 문서입니다. 추가 의견이 필요하면 원청에 재개를 요청하세요.</div>'; if (!isPosco()) return; }
-    const hint = {
-      design: '설계회신 등록 시 RFI가 [회신완료]로 전환됩니다.', cm: '감리회신 등록 시 FCR이 [감리승인완료]로 전환됩니다.',
-      posco: '협력사배포 시 선택한 협력사에 알림이 가고 FCR이 [협력사배포완료]로 전환됩니다.',
-      client: '발주처 의견은 스레드에 기록되고 관련자에게 알림이 발송됩니다.', partner: '보완 의견을 남길 수 있습니다.',
-    }[g];
     el.innerHTML += `<form id="replyForm" class="form-grid one">
       <label>구분<select name="action">${actions.map((a) => `<option>${a}</option>`).join('')}</select></label>
-      <div id="distWrap" hidden><p class="info-label">배포 대상 협력사</p>${partnerPicker(doc.assigned_users || [])}</div>
+      <div id="distWrap" hidden><p class="info-label">배포 대상 (도면 수령확인 그룹)</p>${partnerPicker(doc.assigned_users || [])}</div>
       <label>회신 내용<textarea name="content" required placeholder="회신 내용을 입력하세요. (첨부는 SharePoint 경로로 기재)"></textarea></label>
       <label>관련도면<input name="drawing" class="text-input" placeholder="예: S-102, A-301"></label>
       <label class="check-label big"><input type="checkbox" name="kakao">카카오톡 알림 동시 발송</label>
-      <div class="notice">${esc(hint)}</div>
+      <div class="notice" id="replyHint"></div>
       <button class="btn primary" type="submit">회신 등록</button></form>`;
     const form = $('#replyForm');
-    const syncDist = () => { $('#distWrap').hidden = form.action.value !== '협력사배포'; };
+    const syncDist = () => { $('#distWrap').hidden = form.action.value !== '협력사배포'; $('#replyHint').textContent = REPLY_HINT[form.action.value] || ''; };
     form.action.addEventListener('change', syncDist); syncDist();
     form.addEventListener('submit', (e) => { e.preventDefault(); submitReply(form); });
   }
@@ -728,7 +750,7 @@ window.PMIS_VERSION = '2.2';
         <b>${esc(r.company_name)}</b>${r.received_by ? `<span class="hint">${esc(userName(r.received_by))}</span>` : ''}
         <small>${r.received_at ? fmt(r.received_at) : ''}</small>
         ${r.note ? `<div class="rcpt-note">${esc(r.note)}</div>` : ''}</div>`).join('') || '<p class="hint">배포 협력사가 없습니다.</p>'}
-      ${isPartner() && mine && !mine.received_at ? `<form id="rcptForm" class="form-grid one" style="margin-top:18px">
+      ${canReceive() && mine && !mine.received_at ? `<form id="rcptForm" class="form-grid one" style="margin-top:18px">
         <label>수령 의견 (선택)<textarea name="note" placeholder="예: 수령했습니다. 현장 반영 예정"></textarea></label>
         <button class="btn primary" type="submit">수령확인</button>
         <p class="hint">배포 메일에 회신(전체회신)해도 자동으로 수령확인됩니다.</p></form>` : ''}`;
@@ -754,7 +776,7 @@ window.PMIS_VERSION = '2.2';
   function recipientPicker(doc) {
     const sel = new Set(doc?.assigned_users || []);
     return `<div class="full"><p class="info-label">열람 그룹 (수신·참조)</p><div class="checks">
-      ${Object.keys(GROUPS).map((g) => `<label class="check-label big"><input type="checkbox" name="grp" value="${g}" ${(doc?.assigned_groups || ['posco']).includes(g) ? 'checked' : ''} ${g === 'posco' ? 'disabled checked' : ''}>${GROUPS[g]}</label>`).join('')}</div></div>
+      ${Object.keys(GROUPS).map((g) => `<label class="check-label big"><input type="checkbox" name="grp" value="${g}" ${(doc?.assigned_groups || manageCodes()).includes(g) ? 'checked' : ''} ${GRP[g]?.can_manage ? 'disabled checked' : ''}>${GROUPS[g]}</label>`).join('')}</div></div>
       <div class="full"><p class="info-label">지정 인원 (알림 수신)</p><div class="pick">
       ${Object.keys(GROUPS).map((g) => {
         const us = activeUsers().filter((u) => u.group_type === g);
@@ -796,7 +818,7 @@ window.PMIS_VERSION = '2.2';
     $('#kakaoWrap').hidden = false; $('#formKakao').checked = false;
     const lines = (t?.drawing_items || []).map((i) => [i.drawing_no, i.drawing_title || '', i.revision || ''].join(' | ')).join('\n');
     const companies = (t?.drawing_recipients || []).map((r) => r.company_name);
-    const selected = activeUsers().filter((u) => u.group_type === 'partner' && companies.includes(u.company_name)).map((u) => u.id);
+    const selected = activeUsers().filter((u) => receiverUser(u) && companies.includes(u.company_name)).map((u) => u.id);
     $('#formBody').innerHTML = `<div class="form-grid">
       <label>배포번호<input name="dist_number" class="text-input" required pattern="DWG-\\d{4}-\\d{3,4}" value="${esc(t?.dist_number || nextNumber('DWG', S.dwg, 'dist_number'))}" ${t ? 'readonly' : ''}></label>
       <label>관련 문서 (쉼표 구분)<input name="related_docs" class="text-input" value="${esc((t?.related_docs || []).join(', '))}" placeholder="FCR-2026-008"></label>
@@ -836,7 +858,7 @@ window.PMIS_VERSION = '2.2';
   async function saveDoc() {
     const { doc } = S.editing; const f = $('#formBody');
     const type = doc?.doc_type || fv('doc_type');
-    const groups = new Set(['posco', ...$$('input[name=grp]:checked', f).map((i) => i.value)]);
+    const groups = new Set([...manageCodes(), S.me.group_type, ...$$('input[name=grp]:checked', f).map((i) => i.value)]);
     $$('input[name=usr]:checked', f).forEach((i) => groups.add(i.dataset.g));
     const row = {
       doc_number: fv('doc_number').toUpperCase(), title: fv('title'), discipline: fv('discipline') || null,
@@ -938,7 +960,7 @@ window.PMIS_VERSION = '2.2';
   }
 
   function newRow() {
-    const g = 'partner';
+    const g = Object.keys(GROUPS).slice(-1)[0];
     return `<tr class="new-row" id="newUserRow">
       <td><input class="cell" name="name" placeholder="이름"></td>
       <td><input class="cell" name="email" type="email" placeholder="이메일"></td>
@@ -946,7 +968,7 @@ window.PMIS_VERSION = '2.2';
       <td><select name="group_type">${Object.entries(GROUPS).map(([k, v]) => `<option value="${k}" ${k === g ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
       <td><select name="role" ${isSuper() ? '' : 'disabled'}><option value="user">일반사용자</option><option value="admin">관리자</option></select></td>
       <td><input class="cell" name="phone_number" placeholder="010-"></td>
-      ${['RFI', 'FCR', 'DWG'].map((m) => `<td class="c"><input type="checkbox" name="menu" value="${m}" ${DEFAULT_MENUS[g].includes(m) ? 'checked' : ''}></td>`).join('')}
+      ${['RFI', 'FCR', 'DWG'].map((m) => `<td class="c"><input type="checkbox" name="menu" value="${m}" ${(DEFAULT_MENUS[g] || []).includes(m) ? 'checked' : ''}></td>`).join('')}
       <td class="c"><input type="checkbox" name="notify_email" checked></td>
       <td class="c"><input type="checkbox" name="notify_kakao"></td>
       <td class="c"><input type="checkbox" name="is_active" checked></td>
@@ -961,9 +983,8 @@ window.PMIS_VERSION = '2.2';
       ${['RFI', 'FCR', 'DWG'].map((m) => `<th class="c">${MENU_SHORT[m]}</th>`).join('')}
       <th class="c">메일알림</th><th class="c">카카오</th><th class="c">활성</th><th>가입</th><th class="c">삭제</th></tr></thead>
       <tbody>${list.map(userRow).join('')}${newRow()}</tbody></table></div>
-      <p class="hint pad-x">칸을 고치면 바로 저장됩니다. 그룹을 바꾸면 메뉴 권한이 그룹 기본값으로 바뀝니다. 관리자 지정은 최고관리자만 할 수 있습니다.</p>`;
+      <p class="hint pad-x">칸을 고치면 바로 저장됩니다. 그룹을 바꾸면 메뉴 권한이 그룹 기본값으로 바뀝니다. 그룹별 권한은 [그룹·권한 관리]에서 정합니다. 관리자 지정은 최고관리자만 할 수 있습니다.</p>`;
   }
-  $('#uGroup').innerHTML = `<option value="">그룹 전체</option>${Object.entries(GROUPS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}`;
   $('#uGroup').addEventListener('change', renderUsers);
   $('#uSearch').addEventListener('input', debounce(renderUsers, 150));
   $('#addUserBtn').addEventListener('click', () => { const r = $('#newUserRow'); r?.scrollIntoView({ behavior: 'smooth', block: 'center' }); r?.querySelector('[name=name]').focus(); });
@@ -976,7 +997,7 @@ window.PMIS_VERSION = '2.2';
     const el = e.target; const tr = el.closest('tr');
     if (!tr) return;
     if (tr.id === 'newUserRow') {
-      if (el.name === 'group_type') $$('input[name=menu]', tr).forEach((i) => { i.checked = DEFAULT_MENUS[el.value].includes(i.value); });
+      if (el.name === 'group_type') $$('input[name=menu]', tr).forEach((i) => { i.checked = (DEFAULT_MENUS[el.value] || []).includes(i.value); });
       return;
     }
     const u = USERS.find((x) => x.id === tr.dataset.uid); if (!u) return;
@@ -1024,6 +1045,114 @@ window.PMIS_VERSION = '2.2';
       if (error) return toast(friendlyError(error), true);
       toast(`${u.name} 님을 삭제했습니다.`);
       await loadUsers(); loadAll();
+    }
+  });
+
+  /* ============================== 그룹·권한 관리 ============================== */
+  let GCOUNT = {};
+  async function loadGroupsView() {
+    await loadGroups();
+    const { data } = await db.from('users').select('group_type').is('deleted_at', null);
+    GCOUNT = {}; (data || []).forEach((u) => { GCOUNT[u.group_type] = (GCOUNT[u.group_type] || 0) + 1; });
+    renderGroups();
+  }
+
+  const chk = (name, value, on, dis = '') => `<td class="c"><input type="checkbox" name="${name}" ${value ? `value="${value}"` : ''} ${on ? 'checked' : ''} ${dis}></td>`;
+  const opt = (map, cur) => Object.entries(map).map(([k, v]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${v}</option>`).join('');
+
+  function groupRow(g) {
+    const n = GCOUNT[g.code] || 0;
+    return `<tr data-code="${g.code}">
+      <td><input class="cell num" name="sort" type="number" value="${g.sort}"></td>
+      <td><input class="cell" name="name" value="${esc(g.name)}" required></td>
+      <td><select name="color" class="color-${g.color}">${opt(COLORS, g.color)}</select></td>
+      ${['RFI', 'FCR', 'DWG'].map((m) => chk('menu', m, (g.default_menus || []).includes(m))).join('')}
+      <td><select name="rfi_scope">${opt(RFI_SCOPE, g.rfi_scope)}</select></td>
+      <td><select name="dwg_scope">${opt(DWG_SCOPE, g.dwg_scope)}</select></td>
+      ${chk('can_manage', '', g.can_manage)}
+      ${REPLY_LABELS.map((l) => chk('reply', l, (g.reply_actions || []).includes(l))).join('')}
+      <td><select name="email_reply_label">${REPLY_LABELS.map((l) => `<option ${l === g.email_reply_label ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+      ${chk('can_receive_dwg', '', g.can_receive_dwg)}
+      <td class="c">${n}명</td>
+      <td class="c"><button class="btn sm" data-apply ${n ? '' : 'disabled'} title="이 그룹 사용자들의 메뉴 권한을 기본 메뉴로 덮어씀">적용</button></td>
+      <td class="c"><button class="btn danger sm" data-gdel ${n ? 'disabled title="소속 사용자가 있어 삭제할 수 없습니다"' : ''}>삭제</button></td></tr>`;
+  }
+
+  function newGroupRow() {
+    return `<tr class="new-row" id="newGroupRow">
+      <td><input class="cell num" name="sort" type="number" value="${(Object.values(GRP).reduce((m, g) => Math.max(m, g.sort), 0) || 0) + 10}"></td>
+      <td><input class="cell" name="name" placeholder="새 그룹명 (예: BIM 수행사)"></td>
+      <td><select name="color">${opt(COLORS, 'gray')}</select></td>
+      ${['RFI', 'FCR', 'DWG'].map((m) => chk('menu', m, m === 'FCR')).join('')}
+      <td><select name="rfi_scope">${opt(RFI_SCOPE, 'assigned')}</select></td>
+      <td><select name="dwg_scope">${opt(DWG_SCOPE, 'company')}</select></td>
+      ${chk('can_manage', '', false)}
+      ${REPLY_LABELS.map((l) => chk('reply', l, l === '보완요청')).join('')}
+      <td><select name="email_reply_label">${REPLY_LABELS.map((l) => `<option ${l === '보완요청' ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+      ${chk('can_receive_dwg', '', false)}
+      <td colspan="3" class="c"><button class="btn primary sm" data-gadd>그룹 추가</button></td></tr>`;
+  }
+
+  function renderGroups() {
+    $('#groupsTable').innerHTML = `<div class="user-grid-wrap"><table class="user-grid group-grid"><thead>
+      <tr><th rowspan="2">순서</th><th rowspan="2">그룹명</th><th rowspan="2">색상</th><th colspan="3" class="c grp-h">기본 메뉴</th>
+        <th rowspan="2">RFI 열람</th><th rowspan="2">도면배포 열람</th><th rowspan="2" class="c">등록·<br>상태관리</th>
+        <th colspan="5" class="c grp-h">웹 회신 가능</th><th rowspan="2">메일 회신 시 구분</th><th rowspan="2" class="c">도면<br>수령확인</th>
+        <th rowspan="2" class="c">인원</th><th rowspan="2" class="c">메뉴<br>일괄적용</th><th rowspan="2" class="c">삭제</th></tr>
+      <tr><th class="c">RFI</th><th class="c">FCR</th><th class="c">도면배포</th>${REPLY_LABELS.map((l) => `<th class="c">${l.replace('회신', '').replace('의견', '').replace('요청', '')}</th>`).join('')}</tr>
+      </thead><tbody>${Object.values(GRP).map(groupRow).join('')}${newGroupRow()}</tbody></table></div>`;
+  }
+
+  const groupPatch = (tr, el) => {
+    if (el.name === 'menu') return { default_menus: $$('input[name=menu]:checked', tr).map((i) => i.value) };
+    if (el.name === 'reply') return { reply_actions: $$('input[name=reply]:checked', tr).map((i) => i.value) };
+    if (el.type === 'checkbox') return { [el.name]: el.checked };
+    if (el.name === 'sort') return { sort: parseInt(el.value, 10) || 0 };
+    return { [el.name]: el.value.trim() };
+  };
+
+  $('#groupsTable').addEventListener('change', async (e) => {
+    const el = e.target; const tr = el.closest('tr'); if (!tr || tr.id === 'newGroupRow') return;
+    const g = GRP[tr.dataset.code]; if (!g) return;
+    const patch = groupPatch(tr, el);
+    if (el.name === 'name' && !patch.name) { el.value = g.name; return toast('그룹명을 입력하세요.', true); }
+    if (el.name === 'can_manage' && el.checked && !confirm(`[${g.name}] 그룹에 등록·상태관리 권한을 줄까요?\n\n· 모든 RFI/FCR/도면배포 열람\n· 문서 등록, 상태 변경, 협력사 배포`)) { el.checked = false; return; }
+    const { data, error } = await db.from('groups').update(patch).eq('code', g.code).select().single();
+    if (error) { toast(friendlyError(error), true); flash(tr, false); tr.outerHTML = groupRow(g); return; }
+    if (patch.reply_actions && !patch.reply_actions.includes(data.email_reply_label)) toast(`'${data.email_reply_label}'은(는) 메일 회신 구분이라 함께 유지됩니다.`);
+    GRP[g.code] = data; GROUPS[g.code] = data.name; GROUP_COLOR[g.code] = data.color; DEFAULT_MENUS[g.code] = data.default_menus;
+    const row = $(`tr[data-code="${g.code}"]`); row.outerHTML = groupRow(data); flash($(`tr[data-code="${g.code}"]`), true);
+    if (g.code === S.me.group_type) loadAll();
+  });
+
+  $('#groupsTable').addEventListener('click', async (e) => {
+    const tr = e.target.closest('tr'); if (!tr) return;
+    if (e.target.closest('[data-gadd]')) {
+      const v = (n) => tr.querySelector(`[name=${n}]`);
+      const row = {
+        code: `g_${Date.now().toString(36)}`, name: v('name').value.trim(), color: v('color').value, sort: parseInt(v('sort').value, 10) || 100,
+        default_menus: $$('input[name=menu]:checked', tr).map((i) => i.value), rfi_scope: v('rfi_scope').value, dwg_scope: v('dwg_scope').value,
+        can_manage: v('can_manage').checked, reply_actions: $$('input[name=reply]:checked', tr).map((i) => i.value),
+        email_reply_label: v('email_reply_label').value, can_receive_dwg: v('can_receive_dwg').checked,
+      };
+      if (!row.name) return toast('그룹명을 입력하세요.', true);
+      const { error } = await db.from('groups').insert(row);
+      if (error) return toast(/duplicate|unique/i.test(error.message) ? '같은 이름의 그룹이 있습니다.' : friendlyError(error), true);
+      toast(`[${row.name}] 그룹을 추가했습니다. 사용자 관리에서 이 그룹을 고를 수 있습니다.`);
+      return loadGroupsView();
+    }
+    const g = GRP[tr.dataset.code]; if (!g) return;
+    if (e.target.closest('[data-apply]')) {
+      if (!confirm(`[${g.name}] 소속 사용자들의 메뉴 권한을 기본 메뉴(${(g.default_menus || []).map((m) => MENUS[m]).join(', ') || '없음'})로 바꿀까요?\n개별로 조정한 메뉴 권한은 덮어씌워집니다.`)) return;
+      const { data, error } = await db.rpc('apply_group_defaults', { p_code: g.code });
+      if (error) return toast(friendlyError(error), true);
+      toast(`${data}명에게 적용했습니다.`); return;
+    }
+    if (e.target.closest('[data-gdel]')) {
+      if (!confirm(`[${g.name}] 그룹을 삭제할까요?`)) return;
+      const { error } = await db.from('groups').delete().eq('code', g.code);
+      if (error) return toast(/foreign key/i.test(error.message) ? '소속 사용자가 있어 삭제할 수 없습니다.' : friendlyError(error), true);
+      toast('삭제했습니다.'); loadGroupsView();
     }
   });
 
