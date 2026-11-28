@@ -61,7 +61,7 @@ window.PMIS_VERSION = '3.0';
   /* ============================== 상태 ============================== */
   const S = {
     me: null, menus: [], dir: new Map(), docs: [], replies: [], dwg: [], resp: {},
-    view: 'all', tab: 'all', disc: '', zone: '', sort: 'updated', mine: false, overdue: false, q: '', page: 1, dwgMode: 'list',
+    view: 'all', tab: 'all', disc: '', zone: '', sort: 'sent', mine: false, overdue: false, q: '', page: 1, dwgMode: 'list',
     current: null, booted: false, booting: false, editing: null,
   };
 
@@ -356,14 +356,17 @@ window.PMIS_VERSION = '3.0';
       return true;
     });
     const by = isDwgView()
-      ? { updated: (a, b) => new Date(b.distributed_at) - new Date(a.distributed_at), due: (a, b) => new Date(b.distributed_at) - new Date(a.distributed_at), number: (a, b) => b.dist_number.localeCompare(a.dist_number) }
+      ? { sent: (a, b) => new Date(b.distributed_at) - new Date(a.distributed_at),
+        updated: (a, b) => new Date(b.updated_at || b.distributed_at) - new Date(a.updated_at || a.distributed_at), due: (a, b) => new Date(b.distributed_at) - new Date(a.distributed_at), number: (a, b) => b.dist_number.localeCompare(a.dist_number) }
       : {
+        // 최근 발송순: 발송일 최신 → 같은 날이면 문서번호 큰 것(-02가 -01보다 위)
+        sent: (a, b) => (b.sent_at || '0000').localeCompare(a.sent_at || '0000') || String(b.doc_number || '').localeCompare(String(a.doc_number || '')),
         updated: (a, b) => new Date(b.updated_at) - new Date(a.updated_at),
         due: (a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999'),
         days: (a, b) => (replyDays(b) ?? elapsedDays(b) ?? -1) - (replyDays(a) ?? elapsedDays(a) ?? -1),
         number: (a, b) => String(b.doc_number || '').localeCompare(String(a.doc_number || '')),
       };
-    return list.sort(by[S.sort] || by.updated);
+    return list.sort(by[S.sort] || by.sent);
   }
 
   function render() {
@@ -437,7 +440,8 @@ window.PMIS_VERSION = '3.0';
     fill($('#fZone'), zones, S.zone, '구간 전체');
     $('#fMineWrap').hidden = isDwgView();
     $('#fOverdueText').textContent = isDwgView() ? '수령 대기만' : '기한 경과만';
-    $('#fSort').options[1].textContent = isDwgView() ? '배포일순' : '회신기한 임박순';
+    $('#fSort').querySelector('[value=sent]').textContent = isDwgView() ? '최근 배포순' : '최근 발송순';
+    $('#fSort').querySelector('[value=due]').hidden = isDwgView();
     $('#fSort').querySelector('[value=days]').hidden = isDwgView();
     $('#discNav').innerHTML = discs.map((d) => {
       const n = list.filter((x) => discOf(x).includes(d)).length;
@@ -578,8 +582,8 @@ window.PMIS_VERSION = '3.0';
   $('#fMine').addEventListener('change', (e) => { S.mine = e.target.checked; S.page = 1; render(); });
   $('#fOverdue').addEventListener('change', (e) => { S.overdue = e.target.checked; S.page = 1; render(); });
   $('#resetFilters').addEventListener('click', () => {
-    Object.assign(S, { disc: '', zone: '', sort: 'updated', mine: false, overdue: false, q: '', tab: 'all', page: 1 });
-    $('#searchInput').value = ''; $('#fSort').value = 'updated'; $('#fMine').checked = false; $('#fOverdue').checked = false; render();
+    Object.assign(S, { disc: '', zone: '', sort: 'sent', mine: false, overdue: false, q: '', tab: 'all', page: 1 });
+    $('#searchInput').value = ''; $('#fSort').value = 'sent'; $('#fMine').checked = false; $('#fOverdue').checked = false; render();
   });
   $('#searchInput').addEventListener('input', debounce((e) => { S.q = e.target.value; S.page = 1; render(); }, 180));
   $('#quickKeys').addEventListener('click', (e) => { const b = e.target.closest('[data-q]'); if (b) { $('#searchInput').value = b.dataset.q; S.q = b.dataset.q; S.page = 1; render(); } });
@@ -753,7 +757,8 @@ window.PMIS_VERSION = '3.0';
           <div class="file-sub">${esc(r.from_name || '')} ${r.from_email ? `&lt;${esc(r.from_email)}&gt;` : ''} · ${fmt(r.received_at)} · ${fmtSize(r.size_bytes)}</div>
           <div class="people">${r.kind === 'EMAIL' ? '<button class="btn sm" data-fa="open">메일·첨부 열기</button>' : ''}
             <button class="btn sm" data-fa="down">${r.kind === 'EMAIL' ? '원본(.eml) 받기' : '내려받기'}</button>
-            ${col === 'document_id' && isPosco() && r.kind === 'FILE' && isPdfName(r.file_name) && S.current?.doc?.main_file_id !== r.id ? `<button class="btn sm primary-line" data-fa="main" data-id="${r.id}">메인으로 띄우기</button>` : ''}
+            ${col === 'document_id' && isPosco() && r.kind === 'FILE' && isPdfName(r.file_name) && (S.current?.doc?.main_file_id !== r.id || S.current?.doc?.main_file_auto !== false)
+              ? `<button class="btn sm primary-line" data-fa="main" data-id="${r.id}">${S.current?.doc?.main_file_id === r.id ? '최종으로 확정' : '메인으로 띄우기'}</button>` : ''}
             ${isPosco() ? `<button class="btn danger sm" data-fa="del" data-id="${r.id}">삭제</button>` : ''}</div>
           <div class="file-open"></div></div>`).join('')
         : '<p class="hint">보관된 메일·파일이 없습니다. 이 문서 메일에 inbound@srp-pmis.kr 을 참조로 넣으면 자동 보관됩니다.</p>'}`;
@@ -935,9 +940,10 @@ window.PMIS_VERSION = '3.0';
     pdfBlobUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
     pane.innerHTML = `<div class="pdf-bar"><b class="pdf-name" title="${esc(res.name)}">${esc(res.name)}</b><span class="pdf-pages"></span>
         <span class="pdf-tools"><button class="btn sm" data-pdf="out" title="축소">－</button><button class="btn sm" data-pdf="fit">폭 맞춤</button><button class="btn sm" data-pdf="in" title="확대">＋</button>
-        <button class="btn sm" data-pdf="new">새 창</button><button class="btn sm" data-pdf="down">내려받기</button></span></div>
+        <button class="btn sm" data-pdf="new">새 창</button><button class="btn sm" data-pdf="down">내려받기</button>${isPosco() ? '<button class="btn sm" data-pdf="pick">메인 PDF 변경</button>' : ''}</span></div>
       <div class="notice warn pdf-final" id="pdfFinalHint" ${isPosco() && isFinalStatus(doc) && doc.main_file_auto !== false ? '' : 'hidden'}>종결된 문서입니다. 회신이 반영된 최종 PDF를 메인으로 지정하세요.
-        <button class="btn sm" data-pdf="pick">첨부·원본에서 선택</button></div>
+        <button class="btn sm" data-pdf="pick">최종 PDF 선택</button></div>
+      <div class="pdf-picker" id="pdfPicker" hidden></div>
       <div class="pdf-pages-wrap"></div>`;
     pane.dataset.name = res.name;
     S.pdfZoom = 1;
@@ -991,20 +997,68 @@ window.PMIS_VERSION = '3.0';
     if (a === 'in' || a === 'out' || a === 'fit') { S.pdfZoom = a === 'fit' ? 1 : Math.min(3, Math.max(0.5, (S.pdfZoom || 1) * (a === 'in' ? 1.25 : 0.8))); layoutPdf(); }
     if (a === 'new' && pdfBlobUrl) window.open(pdfBlobUrl, '_blank', 'noopener');
     if (a === 'down' && pdfBlobUrl) fetch(pdfBlobUrl).then((r) => r.blob()).then((bl) => saveBlob(bl, $('#dPdf').dataset.name || 'document.pdf'));
-    if (a === 'pick') switchTab('files');
+    if (a === 'pick') openPdfPicker();
+    if (a === 'close-pick') $('#pdfPicker').hidden = true;
+    if (a === 'confirm') confirmMainFinal();
+    if (a === 'use-file') chooseMainFile(b.dataset.id);
+    if (a === 'use-att') { b.disabled = true; const c = PICK_ATTS[Number(b.dataset.i)]; chooseMainFromMail(c.name, c.buf); }
   });
+  $('#dPdf').addEventListener('change', async (e) => {
+    const f = e.target.closest('input[data-pdf-up]'); if (!f || !f.files[0]) return;
+    const file = f.files[0]; f.value = '';
+    if (!isPdfName(file.name)) return toast('PDF 파일만 메인으로 띄울 수 있습니다.', true);
+    try { await chooseMainFromMail(file.name, await file.arrayBuffer()); } catch (err) { toast(friendlyError(err), true); }
+  });
+
+  // 메인 PDF 고르기: 직접 올린 PDF + 메일에 첨부된 PDF 전부 + 새로 올리기 + 지금 것을 최종으로 확정
+  let PICK_ATTS = [];
+  async function openPdfPicker() {
+    const box = $('#pdfPicker'); const doc = S.current?.doc; if (!box || !doc) return;
+    box.hidden = false;
+    box.innerHTML = '<div class="loading"><span class="spinner"></span>PDF 목록을 찾는 중</div>';
+    try {
+      const { data: arcs } = await db.from('mail_archives').select('*').eq('document_id', doc.id).order('received_at');
+      const rows = arcs || [];
+      const files = rows.filter((r) => r.kind === 'FILE' && isPdfName(r.file_name));
+      PICK_ATTS = [];
+      for (const r of rows.filter((x) => x.kind === 'EMAIL').slice(0, 15)) {
+        try {
+          const { data } = await db.storage.from('pmis').download(r.storage_path);
+          const mail = await (await loadPostal()).parse(await data.arrayBuffer());
+          (mail.attachments || []).filter((a) => isPdfName(a.filename) || a.mimeType === 'application/pdf')
+            // 이미 파일로 저장된 것(같은 이름·크기)은 빼고
+            .filter((a) => !files.some((f) => f.file_name === (a.filename || '첨부.pdf') && Number(f.size_bytes) === a.content.byteLength))
+            .forEach((a) => PICK_ATTS.push({ name: a.filename || '첨부.pdf', buf: a.content, mail: r }));
+        } catch (e) { console.warn(e); }
+      }
+      const cur = doc.main_file_id;
+      box.innerHTML = `<div class="pick-head"><b>메인으로 띄울 PDF 선택</b><button class="btn sm" data-pdf="close-pick">닫기</button></div>
+        ${cur && doc.main_file_auto !== false ? `<div class="pick-row cur"><span>지금 보이는 <b>${esc($('#dPdf').dataset.name || '')}</b> 가 최종본이면</span><button class="btn sm primary" data-pdf="confirm">이 PDF를 최종으로 확정</button></div>` : ''}
+        ${files.map((r) => `<div class="pick-row"><span class="tag green">파일</span><span class="pick-name">${esc(r.file_name)}<small>${esc(r.from_name || '')} · ${fmt(r.received_at)} · ${fmtSize(r.size_bytes)}</small></span>
+          ${r.id === cur ? '<span class="tag purple">현재 메인</span>' : `<button class="btn sm primary-line" data-pdf="use-file" data-id="${r.id}">이걸로 지정</button>`}</div>`).join('')}
+        ${PICK_ATTS.map((c, i) => `<div class="pick-row"><span class="tag blue">메일 첨부</span><span class="pick-name">${esc(c.name)}<small>${esc(c.mail.from_name || c.mail.from_email || '')} · ${fmt(c.mail.received_at)} · ${esc((c.mail.subject || '').slice(0, 40))}</small></span>
+          <button class="btn sm primary-line" data-pdf="use-att" data-i="${i}">이걸로 지정</button></div>`).join('')}
+        ${!files.length && !PICK_ATTS.length ? '<p class="hint">첨부된 PDF가 없습니다.</p>' : ''}
+        <div class="pick-row up"><span>회신이 반영된 PDF가 목록에 없으면</span><label class="btn sm">PDF 새로 올리기<input type="file" accept=".pdf,application/pdf" data-pdf-up hidden></label></div>`;
+    } catch (e) { box.innerHTML = `<div class="notice warn">PDF 목록을 불러오지 못했습니다: ${esc(friendlyError(e))}</div>`; }
+  }
+  async function confirmMainFinal() {
+    const doc = S.current?.doc; if (!doc?.main_file_id) return;
+    try { await linkMain(doc.id, doc.main_file_id, { auto: false }); toast('최종 PDF로 확정했습니다.'); await loadAll(); refreshDoc(false); }
+    catch (e) { toast(friendlyError(e), true); }
+  }
   let pdfResizeT = null;
   window.addEventListener('resize', () => { clearTimeout(pdfResizeT); pdfResizeT = setTimeout(() => { if (!$('#dPdf').hidden && pdfDoc) layoutPdf(); }, 250); });
 
   // [첨부·원본]에서 메인 지정
   async function chooseMainFile(fileId) {
-    try { await linkMain(S.current.id, fileId, { auto: false }); toast('메인 PDF로 지정했습니다.'); await loadAll(); refreshDoc(false); }
+    try { await linkMain(S.current.id, fileId, { auto: false }); pdfShownKey = null; toast('메인 PDF로 지정했습니다.'); await loadAll(); refreshDoc(false); }
     catch (e) { toast(friendlyError(e), true); }
   }
   async function chooseMainFromMail(name, buf) {
     try {
       await saveMainCopy(S.current.id, name, buf, { auto: false, claim: false });
-      toast('메인 PDF로 지정했습니다.'); await loadAll(); refreshDoc(false);
+      pdfShownKey = null; toast('메인 PDF로 지정했습니다.'); await loadAll(); refreshDoc(false);
     } catch (e) { toast(friendlyError(e), true); }
   }
 
@@ -1208,7 +1262,7 @@ window.PMIS_VERSION = '3.0';
     toast(`상태를 [${STATUS[e.target.value]}](으)로 변경했습니다.`);
     await loadAll(); await refreshDoc(false);
     const d = S.current?.doc;
-    if (d && isFinalStatus(d) && d.main_file_auto !== false) { switchTab('files'); toast('종결되었습니다. 최종 회신 PDF의 [메인으로 띄우기]를 눌러주세요.'); }
+    if (d && isFinalStatus(d) && d.main_file_auto !== false && $('#dPdf .pdf-bar')) { setViewMode('pdf'); openPdfPicker(); toast('종결되었습니다. 메인으로 띄울 최종 PDF를 골라주세요.'); }
   });
 
   $('#tab-info').addEventListener('change', async (e) => {
