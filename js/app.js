@@ -61,7 +61,7 @@ window.PMIS_VERSION = '3.0';
   /* ============================== 상태 ============================== */
   const S = {
     me: null, menus: [], dir: new Map(), docs: [], replies: [], dwg: [], resp: {},
-    view: 'all', tab: 'all', disc: '', zone: '', sort: 'updated', mine: false, overdue: false, q: '', page: 1,
+    view: 'all', tab: 'all', disc: '', zone: '', sort: 'updated', mine: false, overdue: false, q: '', page: 1, dwgMode: 'list',
     current: null, booted: false, booting: false, editing: null,
   };
 
@@ -284,6 +284,7 @@ window.PMIS_VERSION = '3.0';
     $('#syncTime').textContent = `동기화 ${fmt(new Date())}`;
     loadUsage();
     render();
+    autoProcessDwg();
   }
 
   function subscribeRealtime() {
@@ -315,7 +316,8 @@ window.PMIS_VERSION = '3.0';
   function tabsFor(view) {
     const t = (key, label, test) => ({ key, label, test });
     if (view === 'DWG') {
-      return [t('all', '전체', () => true), t('pending', isPartner() ? '수령 대기' : '수령 대기 있음', dwgPending), t('done', '수령 완료', (d) => !dwgPending(d))];
+      return [t('all', '전체', () => true), t('pending', isPartner() ? '수령 대기' : '수령 대기 있음', dwgPending), t('done', '수령 완료', (d) => !dwgPending(d)),
+        ...(isPosco() ? [t('nolist', '도면목록 확인 필요', (d) => (d.list_status || 'DONE') !== 'DONE')] : [])];
     }
     if (view === 'RFI' || view === 'FCR') return [t('all', '전체', () => true), ...FLOW[view].map((s) => t(s, STATUS[s], (d) => d.status === s))];
     return [
@@ -334,7 +336,7 @@ window.PMIS_VERSION = '3.0';
     const tab = tabsFor(S.view).find((t) => t.key === S.tab) || tabsFor(S.view)[0];
     const terms = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     let list = baseList().filter(tab.test).filter((d) => {
-      if (S.disc && d.discipline !== S.disc) return false;
+      if (S.disc && d.discipline !== S.disc && !(isDwgView() && (d.drawing_items || []).some((i) => i.discipline === S.disc))) return false;
       if (S.zone && !(d.zones || []).includes(S.zone)) return false;
       if (isDwgView()) {
         if (S.overdue && !dwgPending(d)) return false;
@@ -345,7 +347,7 @@ window.PMIS_VERSION = '3.0';
       if (terms.length) {
         const hay = (isDwgView()
           ? [d.dist_number, d.title, d.note, d.discipline, (d.zones || []).join(' '), (d.related_docs || []).join(' '),
-            (d.drawing_items || []).map((i) => `${i.drawing_no} ${i.drawing_title || ''}`).join(' '),
+            (d.drawing_items || []).map((i) => `${i.drawing_no} ${i.drawing_title || ''} ${i.discipline || ''} ${i.note || ''}`).join(' '),
             (d.drawing_recipients || []).map((r) => r.company_name).join(' ')]
           : [d.doc_number, d.doc_key, d.title, d.content, d.drawing_refs, d.discipline, (d.zones || []).join(' '), d.sharepoint_ref, STATUS[d.status]])
           .join(' ').toLowerCase();
@@ -425,7 +427,8 @@ window.PMIS_VERSION = '3.0';
 
   function renderFilters() {
     const list = baseList();
-    const discs = [...new Set([...CFG.DISCIPLINES, ...list.map((d) => d.discipline).filter(Boolean)])];
+    const discOf = (x) => (isDwgView() ? [x.discipline, ...(x.drawing_items || []).map((i) => i.discipline)] : [x.discipline]).filter(Boolean);
+    const discs = [...new Set([...CFG.DISCIPLINES, ...list.flatMap(discOf)])];
     const zones = [...new Set(list.flatMap((d) => d.zones || []))].sort();
     const fill = (sel, opts, cur, allLabel) => {
       sel.innerHTML = `<option value="">${allLabel}</option>${opts.map((o) => `<option ${o === cur ? 'selected' : ''}>${esc(o)}</option>`).join('')}`;
@@ -437,10 +440,10 @@ window.PMIS_VERSION = '3.0';
     $('#fSort').options[1].textContent = isDwgView() ? '배포일순' : '회신기한 임박순';
     $('#fSort').querySelector('[value=days]').hidden = isDwgView();
     $('#discNav').innerHTML = discs.map((d) => {
-      const n = list.filter((x) => x.discipline === d).length;
+      const n = list.filter((x) => discOf(x).includes(d)).length;
       return `<button class="topic-link ${S.disc === d ? 'active' : ''}" data-disc="${esc(d)}"><span>${esc(d)}</span><span>${n || ''}</span></button>`;
     }).join('');
-    const quick = [...new Set([...zones.slice(0, 4), ...discs.filter((d) => list.some((x) => x.discipline === d)).slice(0, 4)])];
+    const quick = [...new Set([...zones.slice(0, 4), ...discs.filter((d) => list.some((x) => discOf(x).includes(d))).slice(0, 4)])];
     $('#quickKeys').innerHTML = `<span>빠른 검색</span>${quick.map((k) => `<button data-q="${esc(k)}">${esc(k)}</button>`).join('')}<button data-q="">지우기</button>`;
   }
 
@@ -456,7 +459,7 @@ window.PMIS_VERSION = '3.0';
   function emptyState() {
     const has = baseList().length;
     const hint = isDwgView()
-      ? `제목에 [DWG-2026-001] 형식 번호를 넣고 협력사를 받는사람, ${esc(CFG.INBOUND_ADDRESS)} 를 참조로 발송하면 자동 등록됩니다.`
+      ? `제목 아무 곳에 [DWG] 를 넣고 협력사를 받는사람, ${esc(CFG.INBOUND_ADDRESS)} 를 참조로, "도면배포이력" 엑셀을 첨부해 발송하면 자동 등록됩니다.`
       : `제목에 [RFI-2026-001] 형식 번호를 넣고 ${esc(CFG.INBOUND_ADDRESS)} 를 참조로 발송하면 자동 등록됩니다.`;
     $('#tableWrap').innerHTML = `<div class="empty-state"><strong>${has ? '조건에 맞는 항목이 없습니다' : '아직 등록된 항목이 없습니다'}</strong>${has ? '필터나 검색어를 조정해 보세요.' : hint}</div>`;
     $('#pagination').innerHTML = '';
@@ -465,7 +468,13 @@ window.PMIS_VERSION = '3.0';
   function renderTable() {
     const list = filtered();
     $('#resultCount').textContent = list.length;
-    $('#resultTitle').firstChild.textContent = isDwgView() ? '배포 목록' : '문서 목록';
+    const matrix = isDwgView() && S.dwgMode === 'matrix';
+    $('#resultTitle').firstChild.textContent = isDwgView() ? (matrix ? '도면별 배포 이력' : '배포 목록') : '문서 목록';
+    $('#resultNote').innerHTML = isDwgView()
+      ? `<span class="seg"><button data-mode="list" class="${matrix ? '' : 'on'}">배포 목록</button><button data-mode="matrix" class="${matrix ? 'on' : ''}">도면별 이력</button></span>
+         ${matrix ? '<button class="btn sm" data-export>엑셀로 내려받기</button>' : ''}`
+      : '행을 눌러 상세 이력을 확인하세요.';
+    if (matrix) { $('#pagination').innerHTML = ''; return renderDwgMatrix(list); }
     const slice = pageSlice(list);
     if (!slice.length) return emptyState();
     if (isDwgView()) return renderDwgTable(slice);
@@ -509,12 +518,12 @@ window.PMIS_VERSION = '3.0';
           : `<span class="status ${st.total && st.done === st.total ? 'st-Closed' : 'st-Issued'}">수령 ${st.done}/${st.total}</span>`;
         const cos = (t.drawing_recipients || []).map((r) => `${r.company_name}${r.received_at ? ' ✓' : ''}`).join(', ');
         const items = t.drawing_items || [];
+        const discs = [...new Set(items.map((i) => i.discipline).filter(Boolean))];
         return `<tr class="record-row" data-dwg="${t.id}">
           <td><div class="record-title"><span class="record-no">${esc(t.dist_number)}</span>${esc(t.title)}</div>
-            <div class="record-summary">${esc(items.slice(0, 6).map((i) => `${i.drawing_no}${i.revision ? `(${i.revision})` : ''}`).join(' · '))}${items.length > 6 ? ` 외 ${items.length - 6}매` : ''}</div>
-            <div class="record-tags"><span class="tag green">도면 ${items.length}매</span>
-              ${t.discipline ? `<span class="tag">${esc(t.discipline)}</span>` : ''}
-              ${(t.zones || []).map((z) => `<span class="tag">${esc(z)}</span>`).join('')}
+            <div class="record-summary">${items.length ? esc(items.slice(0, 6).map((i) => i.drawing_no).join(' · ')) + (items.length > 6 ? ` 외 ${items.length - 6}매` : '') : ''}</div>
+            <div class="record-tags">${items.length ? `<span class="tag green">도면 ${items.length}매</span>` : `<span class="tag ${t.list_status === 'PENDING' ? 'orange' : 'red'}">${esc(LIST_LABEL[t.list_status] || '도면목록 없음')}</span>`}
+              ${discs.map((z) => `<span class="tag">${esc(z)}</span>`).join('')}
               ${(t.related_docs || []).map((n) => `<span class="tag ${n.startsWith('RFI') ? 'blue' : 'purple'}">${esc(n)}</span>`).join('')}</div></td>
           <td class="topic-cell">${badge}<small>${esc(cos || '배포 협력사 없음')}</small></td>
           <td class="round-cell"><strong>${fmt(t.distributed_at, false)}</strong><small>${t.source_channel === 'EMAIL' ? '메일 자동등록' : '웹 등록'}</small></td>
@@ -536,7 +545,7 @@ window.PMIS_VERSION = '3.0';
       all: ['RFI / FCR TRACKER', '서리풀 북측 RFI · FCR 현황', '사내 결재 후 공식 발송된 메일과 관계사 회신이 자동으로 적재됩니다.'],
       RFI: ['RFI TRACKER', 'RFI 기술질의서', '포스코 발송 → 설계사 회신 → 종결 · 회신기한 미기재 시 발송일+7일'],
       FCR: ['FCR TRACKER', 'FCR 설계변경요청서', '포스코 발송 → 감리 승인 → 협력사 배포'],
-      DWG: ['DRAWING TRANSMITTAL', '도면배포현황', '협력사 도면 배포 이력과 수령확인 현황입니다. 협력사가 배포 메일에 회신하거나 [수령확인]을 누르면 기록됩니다.'],
+      DWG: ['DRAWING TRANSMITTAL', '도면배포현황', '제목에 [DWG] 가 들어간 배포 메일이 발송일 순으로 쌓입니다. 첨부한 "도면배포이력" 엑셀로 도면목록이 자동 정리되고, 협력사는 회신하거나 [수령확인]을 누르면 회사 단위로 수령 처리됩니다.'],
     };
     if (titles[view]) {
       $('.page-heading .eyebrow').textContent = titles[view][0];
@@ -575,7 +584,13 @@ window.PMIS_VERSION = '3.0';
   $('#searchInput').addEventListener('input', debounce((e) => { S.q = e.target.value; S.page = 1; render(); }, 180));
   $('#quickKeys').addEventListener('click', (e) => { const b = e.target.closest('[data-q]'); if (b) { $('#searchInput').value = b.dataset.q; S.q = b.dataset.q; S.page = 1; render(); } });
   $('#pagination').addEventListener('click', (e) => { const b = e.target.closest('[data-page]'); if (b) { S.page = +b.dataset.page; renderTable(); window.scrollTo({ top: 0, behavior: 'smooth' }); } });
+  $('#resultNote').addEventListener('click', (e) => {
+    const m = e.target.closest('[data-mode]');
+    if (m) { S.dwgMode = m.dataset.mode; return renderTable(); }
+    if (e.target.closest('[data-export]')) exportDwgExcel(filtered()).catch((err) => toast(`엑셀 만들기 실패: ${err.message || err}`, true));
+  });
   $('#tableWrap').addEventListener('click', (e) => {
+    const o = e.target.closest('[data-open-dwg]'); if (o) return openDwg(o.dataset.openDwg);
     const r = e.target.closest('.record-row'); if (!r) return;
     if (r.dataset.dwg) openDwg(r.dataset.dwg); else openDetail(r.dataset.id);
   });
@@ -596,6 +611,37 @@ window.PMIS_VERSION = '3.0';
     ['info', 'reply', 'files', 'log'].forEach((t) => { $(`#tab-${t}`).hidden = t !== tab; });
   }
   $('#dThread').addEventListener('click', (e) => { if (e.target.closest('[data-goto-files]')) switchTab('files'); });
+  // 도면목록: 다시 읽기 · 파일 선택 → 미리보기 → 저장
+  async function previewDrawingList(file = null) {
+    const t = S.current?.t; const box = $('#listPreview'); if (!t || !box) return;
+    box.innerHTML = '<div class="loading"><span class="spinner"></span>엑셀을 읽는 중</div>';
+    try {
+      const res = await readDistExcel(t, file);
+      if (res.status !== 'DONE') { box.innerHTML = `<div class="notice warn">${esc(res.note)}</div>`; return; }
+      S.listPreview = { id: t.id, res };
+      box.innerHTML = `<div class="preview-box"><p><b>${esc(res.source)}</b>에서 도면 <b>${res.items.length}매</b>를 읽었습니다${res.sheets.length > 1 ? ` (시트: ${esc(res.sheets.join(', '))})` : ''}. 확인 후 저장하세요.</p>
+        <div class="preview-scroll"><table class="dwg-table"><thead><tr><th>도면번호</th><th>도면명</th><th>공종</th><th>비고</th></tr></thead><tbody>
+        ${res.items.slice(0, 300).map((i) => `<tr><td>${esc(i.drawing_no)}</td><td>${esc(i.drawing_title || '-')}</td><td>${esc(i.discipline || '-')}</td><td>${esc(i.note || '')}</td></tr>`).join('')}</tbody></table></div>
+        <div class="people"><button class="btn primary sm" data-list="save">이대로 저장${t.drawing_items.length ? ' (기존 목록 교체)' : ''}</button><button class="btn sm" data-list="cancel">취소</button></div></div>`;
+    } catch (e) { box.innerHTML = `<div class="notice warn">엑셀을 읽지 못했습니다: ${esc(friendlyError(e))}</div>`; }
+  }
+  $('#dThread').addEventListener('click', async (e) => {
+    if (e.target.closest('[data-act=edit]') && S.current?.kind === 'dwg') return openDwgForm(S.current.t);
+    const b = e.target.closest('button[data-list]'); if (!b) return;
+    if (b.dataset.list === 'reread') return previewDrawingList();
+    if (b.dataset.list === 'cancel') { S.listPreview = null; $('#listPreview').innerHTML = ''; return; }
+    if (b.dataset.list === 'save' && S.listPreview?.id === S.current?.id) {
+      b.disabled = true;
+      try {
+        await saveDrawingList(S.current.t, S.listPreview.res);
+        toast(`도면 ${S.listPreview.res.items.length}매를 저장했습니다.`); S.listPreview = null;
+        await loadAll(); refreshDwg();
+      } catch (err) { toast(friendlyError(err), true); b.disabled = false; }
+    }
+  });
+  $('#dThread').addEventListener('change', (e) => {
+    const f = e.target.closest('input[data-list=file]'); if (f && f.files[0]) { previewDrawingList(f.files[0]); f.value = ''; }
+  });
   $('#dTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) switchTab(b.dataset.tab); });
   $('#dClose').addEventListener('click', () => $('#detailDialog').close());
   $('#detailDialog').addEventListener('close', () => { S.current = null; history.replaceState(null, '', location.pathname); });
@@ -656,12 +702,14 @@ window.PMIS_VERSION = '3.0';
 
   /* ---------- 첨부·원본 탭 ---------- */
   let PostalMimeLib = null;
+  const POSTAL_URL = CFG.POSTAL_MIME_URL || 'https://cdn.jsdelivr.net/npm/postal-mime@2.4.4/+esm';
+  const loadPostal = async () => (PostalMimeLib ||= (await import(POSTAL_URL)).default);
   async function openMail(path, box) {
     box.innerHTML = '<div class="loading"><span class="spinner"></span>메일을 여는 중</div>';
     try {
       const { data, error } = await db.storage.from('pmis').download(path);
       if (error) throw error;
-      PostalMimeLib ||= (await import('https://cdn.jsdelivr.net/npm/postal-mime@2.4.4/+esm')).default;
+      await loadPostal();
       const mail = await PostalMimeLib.parse(await data.arrayBuffer());
       const atts = mail.attachments || [];
       const body = (mail.text && mail.text.trim()) ? mail.text
@@ -830,7 +878,7 @@ window.PMIS_VERSION = '3.0';
     const n = dday(doc.due_date);
     const assigned = (doc.assigned_users || []).map((id) => S.dir.get(id)).filter(Boolean);
     const extra = Object.entries(doc.custom_fields || {}).filter(([k]) => k !== 'email_subject');
-    const relatedDwg = S.dwg.filter((t) => (t.related_docs || []).includes(doc.doc_number));
+    const relatedDwg = S.dwg.filter((t) => (t.related_docs || []).some((n) => n === doc.doc_number || n === doc.doc_key));
     $('#tab-info').innerHTML = `
       <div class="info-section"><p class="info-label">기본 정보</p><dl class="kv">
         <dt>문서구분</dt><dd>${doc.doc_type === 'RFI' ? 'RFI (기술질의서)' : 'FCR (설계변경요청서)'}</dd>
@@ -925,6 +973,194 @@ window.PMIS_VERSION = '3.0';
     }
   });
 
+  /* ============================== 도면목록 (도면배포이력 엑셀) ============================== */
+  const LIST_LABEL = { PENDING: '도면목록 정리 대기', DONE: '', NOFILE: '엑셀 첨부 없음', ERROR: '엑셀 인식 실패' };
+  // SheetJS 공식 배포본 (브라우저에서만 엑셀을 읽음 · 서버 비용 없음)
+  const XLSX_URL = CFG.XLSX_URL || 'https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs';
+  let XLSXLib = null;
+  const loadXLSX = async () => (XLSXLib ||= await import(XLSX_URL));
+  const isExcelName = (n = '') => /\.xls[xm]?$/i.test(n);
+  const normNo = (n = '') => String(n).replace(/\s+/g, '').toUpperCase();
+
+  // 제목행: "도면번호" 열은 꼭 필요, 나머지(도면명·공종·비고·개정)는 있으면 읽음
+  const HDR = {
+    no: /^(도면\s*번호|dwg\.?\s*no\.?|drawing\s*no\.?)$/i,
+    title: /^(도면\s*명|도면\s*명칭|명칭|title|drawing\s*title)$/i,
+    disc: /^(공종|분야|discipline)$/i,
+    note: /^(비고|변경\s*내용|변경\s*사유|remarks?)$/i,
+    rev: /^(rev\.?|개정|개정\s*번호|revision)$/i,
+  };
+  function parseDrawingWorkbook(X, buf) {
+    const wb = X.read(buf, { type: 'array' });
+    const items = []; const seen = new Set(); const sheets = [];
+    for (const name of wb.SheetNames) {
+      if (/예시|설명|guide|sample/i.test(name)) continue;
+      const rows = X.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: false, defval: '' });
+      let h = -1; const col = {};
+      for (let i = 0; i < Math.min(rows.length, 30) && h < 0; i += 1) {
+        const r = rows[i].map((c) => String(c).replace(/\s+/g, ' ').trim());
+        const n = r.findIndex((c) => HDR.no.test(c));
+        if (n < 0) continue;
+        h = i; col.no = n;
+        ['title', 'disc', 'note', 'rev'].forEach((k) => { const j = r.findIndex((c, ix) => ix !== n && HDR[k].test(c)); if (j >= 0) col[k] = j; });
+      }
+      if (h < 0) continue;
+      sheets.push(name);
+      const sheetDisc = /^(sheet\s*\d*|시트\s*\d*|도면\s*배포\s*이력)$/i.test(name.trim()) ? '' : name.trim();
+      const val = (r, k) => (col[k] === undefined ? '' : String(r[col[k]] ?? '').trim());
+      for (const r of rows.slice(h + 1)) {
+        const no = val(r, 'no');
+        if (!no || String(r[0] ?? '').trim() === '예시' || HDR.no.test(no)) continue;
+        const key = normNo(no); if (seen.has(key)) continue; seen.add(key);
+        items.push({ seq: items.length + 1, drawing_no: no, drawing_title: val(r, 'title') || null,
+          discipline: val(r, 'disc') || sheetDisc || null, note: val(r, 'note') || null, revision: val(r, 'rev') || null });
+      }
+    }
+    return { items, sheets };
+  }
+
+  // 배포 메일(.eml) 안의 엑셀 첨부 → 없으면 직접 올린 엑셀 파일
+  async function findDistExcel(t) {
+    const { data: arcs, error } = await db.from('mail_archives').select('*').eq('transmittal_id', t.id).order('received_at');
+    if (error) throw error;
+    const mails = (arcs || []).filter((a) => a.kind === 'EMAIL');
+    const first = mails.find((a) => t.email_message_id && a.email_message_id === t.email_message_id) || mails[0];
+    if (first) {
+      const { data, error: e2 } = await db.storage.from('pmis').download(first.storage_path);
+      if (e2) throw e2;
+      const mail = await (await loadPostal()).parse(await data.arrayBuffer());
+      const xl = (mail.attachments || []).filter((a) => isExcelName(a.filename));
+      const pick = xl.find((a) => /도면|배포|DWG/i.test(a.filename)) || xl[0];
+      if (pick) return { name: pick.filename, buf: pick.content };
+    }
+    const file = (arcs || []).filter((a) => a.kind === 'FILE' && isExcelName(a.file_name)).pop();
+    if (file) {
+      const { data, error: e3 } = await db.storage.from('pmis').download(file.storage_path);
+      if (e3) throw e3;
+      return { name: file.file_name, buf: await data.arrayBuffer() };
+    }
+    return null;
+  }
+
+  async function readDistExcel(t, file = null) {
+    const src = file ? { name: file.name, buf: await file.arrayBuffer() } : await findDistExcel(t);
+    if (!src) return { status: 'NOFILE', note: '배포 메일에서 엑셀 첨부를 찾지 못했습니다. 엑셀을 직접 선택하거나 도면목록을 입력하세요.', items: [] };
+    const X = await loadXLSX();
+    let parsed;
+    try { parsed = parseDrawingWorkbook(X, src.buf); } catch (e) { return { status: 'ERROR', source: src.name, note: `엑셀을 열 수 없습니다 (${e.message || e}). 암호·DRM이 걸린 파일인지 확인하세요.`, items: [] }; }
+    if (!parsed.items.length) return { status: 'ERROR', source: src.name, note: `"${src.name}" 에서 "도면번호" 제목칸을 찾지 못했거나 도면이 없습니다. 도면배포이력 양식을 사용해 주세요.`, items: [] };
+    return { status: 'DONE', source: src.name, sheets: parsed.sheets, items: parsed.items };
+  }
+
+  // 저장. claim=true 면 '대기' 상태일 때만 (여러 관리자가 동시에 열어도 한 번만 저장)
+  async function saveDrawingList(t, res, { claim = false } = {}) {
+    let q = db.from('drawing_transmittals').update({ list_status: res.status, list_source: res.source || null, list_note: res.status === 'DONE' ? null : res.note }).eq('id', t.id);
+    if (claim) q = q.eq('list_status', 'PENDING');
+    const { data, error } = await q.select('id');
+    if (error) throw error;
+    if (claim && !(data || []).length) return false;
+    if (res.status !== 'DONE') return true;
+    const del = await db.from('drawing_items').delete().eq('transmittal_id', t.id);
+    if (del.error) throw del.error;
+    const ins = await db.from('drawing_items').insert(res.items.map((i) => ({ ...i, transmittal_id: t.id })));
+    if (ins.error) {
+      await db.from('drawing_transmittals').update({ list_status: 'ERROR', list_note: `도면목록 저장 실패: ${friendlyError(ins.error)}` }).eq('id', t.id);
+      throw ins.error;
+    }
+    return true;
+  }
+
+  // 관리자가 접속하면 '정리 대기' 배포건의 엑셀을 자동으로 읽어 정리
+  const autoTried = new Set(); let autoBusy = false;
+  async function autoProcessDwg() {
+    if (!isPosco() || autoBusy) return;
+    const todo = S.dwg.filter((t) => t.list_status === 'PENDING' && !autoTried.has(t.id)).slice(0, 5);
+    if (!todo.length) return;
+    autoBusy = true; let changed = 0; const done = [];
+    try {
+      for (const t of todo) {
+        autoTried.add(t.id);
+        try {
+          const res = await readDistExcel(t);
+          if (await saveDrawingList(t, res, { claim: true })) { changed += 1; if (res.status === 'DONE') done.push(`${t.dist_number} ${res.items.length}매`); }
+        } catch (e) { console.warn('도면목록 자동 정리 실패', t.dist_number, e); }
+      }
+    } finally { autoBusy = false; }
+    if (changed) {
+      if (done.length) toast(`도면목록 자동 정리: ${done.join(', ')}`);
+      await loadAll();
+      if (S.current?.kind === 'dwg') refreshDwg();
+    }
+  }
+
+  // 도면별 이력 (행 = 도면, 열 = 배포일, ● = 배포)
+  function drawingMatrix(list) {
+    const terms = S.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const cols = [...list].sort((a, b) => new Date(a.distributed_at) - new Date(b.distributed_at));
+    const map = new Map();
+    cols.forEach((t) => (t.drawing_items || []).forEach((i) => {
+      const k = normNo(i.drawing_no);
+      const r = map.get(k) || { no: i.drawing_no, title: '', disc: '', hits: new Map() };
+      if (i.drawing_title) r.title = i.drawing_title;
+      if (i.discipline) r.disc = i.discipline;
+      r.hits.set(t.id, i); map.set(k, r);
+    }));
+    let rows = [...map.values()];
+    if (S.disc) rows = rows.filter((r) => r.disc === S.disc);
+    if (terms.length) {
+      const hit = rows.filter((r) => terms.every((q) => `${r.no} ${r.title} ${r.disc}`.toLowerCase().includes(q)));
+      if (hit.length) rows = hit;       // 도면번호·도면명으로 찾았으면 그 도면만
+    }
+    rows.sort((a, b) => (a.disc || '힣').localeCompare(b.disc || '힣') || a.no.localeCompare(b.no, 'ko', { numeric: true }));
+    const used = new Set(rows.flatMap((r) => [...r.hits.keys()]));
+    return { cols: cols.filter((t) => used.has(t.id)), rows };
+  }
+  const shortDate = (ts) => { const d = new Date(ts); const p = (n) => String(n).padStart(2, '0'); return `${String(d.getFullYear()).slice(2)}/${p(d.getMonth() + 1)}/${p(d.getDate())}`; };
+
+  function renderDwgMatrix(list) {
+    const { cols, rows } = drawingMatrix(list);
+    $('#resultCount').textContent = rows.length;
+    if (!rows.length) { $('#tableWrap').innerHTML = '<div class="empty-state"><strong>표시할 도면이 없습니다</strong>도면목록이 정리된 배포건이 쌓이면 도면별 이력이 자동으로 만들어집니다.</div>'; return; }
+    let lastDisc = null;
+    const body = rows.map((r) => {
+      const last = cols.filter((t) => r.hits.has(t.id)).pop();
+      const grp = r.disc !== lastDisc ? `<tr class="mx-group"><td colspan="${4 + cols.length}">${esc(r.disc || '공종 미지정')}</td></tr>` : '';
+      lastDisc = r.disc;
+      return `${grp}<tr><td class="mx-no">${esc(r.no)}</td><td class="mx-title">${esc(r.title || '-')}</td>
+        <td class="mx-cnt">${r.hits.size}</td><td class="mx-last">${last ? shortDate(last.distributed_at) : '-'}</td>
+        ${cols.map((t) => (r.hits.has(t.id) ? `<td class="mx-hit"><button data-open-dwg="${t.id}" title="${esc(`${t.dist_number} ${t.title}${r.hits.get(t.id).note ? ` · ${r.hits.get(t.id).note}` : ''}`)}">●</button></td>` : '<td></td>')).join('')}</tr>`;
+    }).join('');
+    $('#tableWrap').innerHTML = `<div class="matrix-wrap"><table class="matrix"><thead><tr><th class="mx-no">도면번호</th><th class="mx-title">도면명</th><th>횟수</th><th>최근</th>
+      ${cols.map((t) => `<th class="mx-col"><button data-open-dwg="${t.id}" title="${esc(t.title)}">${shortDate(t.distributed_at)}<small>${esc(t.dist_number.replace(/^DWG-/, ''))}</small></button></th>`).join('')}</tr></thead>
+      <tbody>${body}</tbody></table></div><p class="hint" style="margin-top:8px">● 또는 날짜를 누르면 그 배포건(메일·첨부·수령현황)이 열립니다.</p>`;
+  }
+
+  async function exportDwgExcel(list) {
+    toast('엑셀을 만드는 중…');
+    const X = await loadXLSX();
+    const { cols, rows } = drawingMatrix(list);
+    const wb = X.utils.book_new();
+    const head = ['공종', '도면번호', '도면명', '배포 횟수', '최근 배포일', ...cols.map((t) => `${shortDate(t.distributed_at)}\n${t.dist_number}`)];
+    const m = X.utils.aoa_to_sheet([['■ 도면배포 이력 (서리풀 북측)'], [`출력일 ${fmt(new Date())}`], [], head,
+      ...rows.map((r) => { const last = cols.filter((t) => r.hits.has(t.id)).pop();
+        return [r.disc, r.no, r.title, r.hits.size, last ? shortDate(last.distributed_at) : '', ...cols.map((t) => (r.hits.has(t.id) ? '●' : ''))]; })]);
+    m['!cols'] = [{ wch: 10 }, { wch: 14 }, { wch: 40 }, { wch: 9 }, { wch: 11 }, ...cols.map(() => ({ wch: 13 }))];
+    X.utils.book_append_sheet(wb, m, '도면별 이력');
+    const sorted = [...list].sort((a, b) => new Date(a.distributed_at) - new Date(b.distributed_at));
+    const l = X.utils.aoa_to_sheet([['배포번호', '배포일', '제목', '도면 매수', '배포 협력사', '수령 현황', '도면목록 출처'],
+      ...sorted.map((t) => [t.dist_number, fmt(t.distributed_at), t.title, (t.drawing_items || []).length,
+        (t.drawing_recipients || []).map((r) => r.company_name).join(', '),
+        (t.drawing_recipients || []).map((r) => `${r.company_name} ${r.received_at ? `수령 ${fmt(r.received_at)}` : '미수령'}`).join(' / '),
+        t.list_source || LIST_LABEL[t.list_status] || ''])]);
+    l['!cols'] = [{ wch: 15 }, { wch: 17 }, { wch: 40 }, { wch: 9 }, { wch: 28 }, { wch: 50 }, { wch: 24 }];
+    X.utils.book_append_sheet(wb, l, '배포 목록');
+    const d = X.utils.aoa_to_sheet([['배포번호', '배포일', '공종', '도면번호', '도면명', '비고'],
+      ...sorted.flatMap((t) => (t.drawing_items || []).map((i) => [t.dist_number, fmt(t.distributed_at, false), i.discipline || '', i.drawing_no, i.drawing_title || '', i.note || '']))]);
+    d['!cols'] = [{ wch: 15 }, { wch: 11 }, { wch: 10 }, { wch: 14 }, { wch: 40 }, { wch: 30 }];
+    X.utils.book_append_sheet(wb, d, '배포 도면 전체');
+    X.writeFile(wb, `도면배포이력_${kstDate()}.xlsx`);
+  }
+
   /* ============================== 도면배포 상세 ============================== */
   async function openDwg(id) { openShell('dwg', id); await refreshDwg(true); }
 
@@ -935,18 +1171,33 @@ window.PMIS_VERSION = '3.0';
     t.drawing_items = (t.drawing_items || []).sort((a, b) => a.seq - b.seq);
     S.current = { kind: 'dwg', id, t };
     const st = rcptStat(t);
+    const ls = t.list_status || 'DONE';
 
     $('#dMeta').innerHTML = `<b>${esc(t.dist_number)}</b><span class="status ${st.total && st.done === st.total ? 'st-Closed' : 'st-Issued'}">수령 ${st.done}/${st.total}</span>
-      <span>${esc(t.discipline || '')}</span><span>${(t.zones || []).map(esc).join(' · ')}</span>`;
+      <span>배포일 ${fmt(t.distributed_at, false)}</span>`;
     $('#dTitle').textContent = t.title;
     $('#dFlow').innerHTML = `<i class="now">도면 ${t.drawing_items.length}매</i>`;
     $('#dStatus').hidden = true;
     $$('[data-posco]', $('#detailDialog')).forEach((el) => { if (el.id !== 'dStatus') el.hidden = !isPosco(); });
 
-    $('#dThread').innerHTML = `${t.drawing_items.length ? `<table class="dwg-table"><thead><tr><th>도면번호</th><th>도면명</th><th>개정</th></tr></thead><tbody>
-        ${t.drawing_items.map((i) => `<tr><td>${esc(i.drawing_no)}</td><td>${esc(i.drawing_title || '-')}</td><td class="rev">${esc(i.revision || '-')}</td></tr>`).join('')}</tbody></table>`
-      : '<div class="notice warn">도면 목록이 없습니다. 메일 양식의 "도면목록:" 아래에 한 줄씩 적어 주세요.</div>'}
-      ${t.note ? `<div class="note-box"><b>배포 사유 · 비고</b>\n${esc(t.note)}</div>` : ''}`;
+    // 이 배포 이전까지 같은 도면이 몇 번 배포됐는지 (n회차)
+    const before = S.dwg.filter((x) => x.id !== t.id && new Date(x.distributed_at) <= new Date(t.distributed_at));
+    const nth = (no) => 1 + before.filter((x) => (x.drawing_items || []).some((i) => normNo(i.drawing_no) === normNo(no))).length;
+    const tools = isPosco() ? `<div class="list-tools">
+        <button class="btn sm" data-list="reread">첨부 엑셀 다시 읽기</button>
+        <label class="btn sm">엑셀 파일 선택<input type="file" accept=".xlsx,.xlsm,.xls" data-list="file" hidden></label>
+        <button class="btn sm" data-act="edit">직접 입력·수정</button></div>` : '';
+    const banner = ls === 'DONE'
+      ? (t.list_source ? `<div class="hint list-src">도면목록 출처: ${esc(t.list_source)}</div>` : '')
+      : `<div class="notice ${ls === 'PENDING' ? '' : 'warn'}"><b>${esc(LIST_LABEL[ls])}</b>${ls === 'PENDING'
+          ? (isPosco() ? ' · 첨부 엑셀을 읽는 중입니다. 잠시 후 자동으로 정리됩니다.' : ' · 관리자가 도면목록을 정리하면 표시됩니다.')
+          : (t.list_note ? ` · ${esc(t.list_note)}` : '')}</div>`;
+    $('#dThread').innerHTML = `${banner}${tools}<div id="listPreview"></div>
+      ${t.drawing_items.length ? `<table class="dwg-table"><thead><tr><th>도면번호</th><th>도면명</th><th>공종</th><th>비고</th></tr></thead><tbody>
+        ${t.drawing_items.map((i) => { const n = nth(i.drawing_no);
+          return `<tr><td>${esc(i.drawing_no)}${n > 1 ? ` <span class="nth" title="이 도면의 ${n}번째 배포">${n}회차</span>` : ''}</td><td>${esc(i.drawing_title || '-')}</td><td>${esc(i.discipline || '-')}</td><td>${esc(i.note || '')}</td></tr>`; }).join('')}</tbody></table>`
+      : ''}
+      ${t.note ? `<div class="note-box"><b>메일 본문 · 비고</b>\n${esc(t.note)}</div>` : ''}`;
 
     // 배포 정보 탭
     $('#tab-info').innerHTML = `
@@ -954,18 +1205,17 @@ window.PMIS_VERSION = '3.0';
         <dt>배포번호</dt><dd>${esc(t.dist_number)}</dd>
         <dt>배포일</dt><dd>${fmt(t.distributed_at)}</dd>
         <dt>배포자</dt><dd>${esc(userName(t.created_by))}</dd>
-        <dt>공종</dt><dd>${esc(t.discipline || '-')}</dd>
-        <dt>작업구간</dt><dd>${esc((t.zones || []).join(', ') || '-')}</dd>
+        <dt>도면목록</dt><dd>${t.drawing_items.length}매${t.list_source ? ` · ${esc(t.list_source)}` : ''}${ls !== 'DONE' ? ` · ${esc(LIST_LABEL[ls])}` : ''}</dd>
         <dt>관련 문서</dt><dd>${(t.related_docs || []).map((n) => {
-          const d = S.docs.find((x) => x.doc_number === n);
+          const d = S.docs.find((x) => x.doc_number === n || x.doc_key === n);
           return d ? `<button class="doc-link" data-open-doc="${d.id}">${esc(n)}</button>` : esc(n);
         }).join(', ') || '-'}</dd>
         <dt>등록경로</dt><dd>${t.source_channel === 'EMAIL' ? '이메일 자동등록' : '웹 직접등록'}</dd>
       </dl></div>
       <div class="info-section"><p class="info-label">원본 도면 (사내 SharePoint)</p>
-        ${t.sharepoint_ref ? `<div class="sp-ref"><span>${esc(t.sharepoint_ref)}</span><button data-copy="${esc(t.sharepoint_ref)}">경로 복사</button></div>` : '<p class="hint">등록된 SharePoint 경로가 없습니다.</p>'}</div>
+        ${t.sharepoint_ref ? `<div class="sp-ref"><span>${esc(t.sharepoint_ref)}</span><button data-copy="${esc(t.sharepoint_ref)}">경로 복사</button></div>` : '<p class="hint">등록된 SharePoint 경로가 없습니다. (대용량첨부 링크는 기간이 지나면 만료됩니다)</p>'}</div>
       ${isPosco() ? `<div class="info-section"><p class="info-label">관리자 기능</p><div class="people">
-        <button class="btn sm" data-act="edit">정보 · 협력사 수정</button>
+        <button class="btn sm" data-act="edit">정보 · 도면 · 협력사 수정</button>
         ${isAdmin() ? '<button class="btn danger sm" data-act="delete">삭제</button>' : ''}</div></div>` : ''}`;
 
     // 수령 현황 탭
@@ -1051,34 +1301,61 @@ window.PMIS_VERSION = '3.0';
     $('#formDialog').showModal();
   }
 
+  // 배포번호 자동: DWG-YYMMDD-NN (배포일 기준)
+  function nextDistNumber(dateStr) {
+    const d = dateStr.replace(/-/g, '').slice(2);
+    const max = S.dwg.map((x) => String(x.dist_number)).filter((n) => n.startsWith(`DWG-${d}-`))
+      .reduce((m, n) => Math.max(m, Number(n.split('-')[2]) || 0), 0);
+    return `DWG-${d}-${String(max + 1).padStart(2, '0')}`;
+  }
+  const kstDayOf = (ts) => new Date(new Date(ts).getTime() + 9 * 3600e3).toISOString().slice(0, 10);
+
   function openDwgForm(t = null) {
     S.editing = { kind: 'dwg', t };
-    $('#formTitle').textContent = t ? '도면배포 수정' : '도면배포 등록';
+    $('#formTitle').textContent = t ? '도면배포 수정' : '도면배포 등록 (메일로 못 보낸 건)';
     $('#formSubmit').textContent = t ? '저장' : '배포 등록';
     $('#kakaoWrap').hidden = false; $('#formKakao').checked = false;
-    const lines = (t?.drawing_items || []).map((i) => [i.drawing_no, i.drawing_title || '', i.revision || ''].join(' | ')).join('\n');
+    const lines = (t?.drawing_items || []).map((i) => [i.drawing_no, i.drawing_title || '', i.discipline || '', i.note || ''].join(' | ')).join('\n');
     const companies = (t?.drawing_recipients || []).map((r) => r.company_name);
     const selected = activeUsers().filter((u) => receiverUser(u) && companies.includes(u.company_name)).map((u) => u.id);
+    const day = t ? kstDayOf(t.distributed_at) : kstDate();
     $('#formBody').innerHTML = `<div class="form-grid">
-      <label>배포번호<input name="dist_number" class="text-input" required pattern="DWG-\\d{4}-\\d{3,4}" value="${esc(t?.dist_number || nextNumber('DWG', S.dwg, 'dist_number'))}" ${t ? 'readonly' : ''}></label>
-      <label>관련 문서 (쉼표 구분)<input name="related_docs" class="text-input" value="${esc((t?.related_docs || []).join(', '))}" placeholder="FCR-2026-008"></label>
-      <label class="full">제목<input name="title" class="text-input" required value="${esc(t?.title || '')}" placeholder="예: C1구간 코어 벽체 개정도면 배포"></label>
-      <label>공종<input name="discipline" class="text-input" list="discList" value="${esc(t?.discipline || '')}"><datalist id="discList">${discOptions()}</datalist></label>
-      <label>작업구간 (쉼표 구분)<input name="zones" class="text-input" value="${esc((t?.zones || []).join(', '))}"></label>
-      <label class="full">도면 목록 (한 줄에 한 장: 도면번호 | 도면명 | 개정)<textarea name="drawings" required placeholder="S-102 | 지하2층 코어 벽체 평면도 | Rev.2&#10;S-105 | 코어 벽체 단면 상세 | Rev.1">${esc(lines)}</textarea></label>
-      <label class="full">사내 SharePoint 경로<input name="sharepoint_ref" class="text-input" value="${esc(t?.sharepoint_ref || '')}"></label>
-      <label class="full">배포 사유 · 비고<textarea name="note">${esc(t?.note || '')}</textarea></label>
+      <label>배포일 (메일 발송일)<input name="distributed_at" type="date" class="text-input" required value="${esc(day)}"></label>
+      <label>배포번호 <span class="hint">자동</span><input name="dist_number" class="text-input" readonly value="${esc(t?.dist_number || nextDistNumber(day))}"></label>
+      <label class="full">제목<input name="title" class="text-input" required value="${esc(t?.title || '')}" placeholder="예: 지하층 구조도면 개정 배포"></label>
+      <label class="full">관련 문서 (쉼표 구분)<input name="related_docs" class="text-input" value="${esc((t?.related_docs || []).join(', '))}" placeholder="FCR-260825, RFI-260831-01"></label>
+      <div class="full"><p class="info-label">도면 목록 <span class="hint">한 줄에 한 장: 도면번호 | 도면명 | 공종 | 비고 · 엑셀에서 복사해 붙여넣어도 됩니다</span></p>
+        <label class="btn sm" style="margin-bottom:8px">도면배포이력 엑셀로 채우기<input type="file" id="dwgFormXlsx" accept=".xlsx,.xlsm,.xls" hidden></label>
+        <textarea name="drawings" placeholder="S21-006 | 1층 구조평면도 | 구조 | 슬래브 개구부 변경&#10;S21-007 | 2층 구조평면도 | 구조">${esc(lines)}</textarea></div>
+      <label class="full">사내 SharePoint 경로 (도면 원본 보관 위치)<input name="sharepoint_ref" class="text-input" value="${esc(t?.sharepoint_ref || '')}"></label>
+      <label class="full">비고<textarea name="note">${esc(t?.note || '')}</textarea></label>
       <div class="full"><p class="info-label">배포 협력사 (선택한 담당자의 회사가 수령 대상)</p>${partnerPicker(selected, 'dwgusr')}</div>
-      ${t ? '<p class="hint full">이미 수령확인된 협력사 기록은 유지됩니다. 협력사를 해제하면 해당 회사 수령 기록이 삭제됩니다.</p>' : ''}</div>`;
+      ${t ? '<p class="hint full">이미 수령확인된 협력사 기록은 유지됩니다. 협력사를 해제하면 해당 회사 수령 기록이 삭제됩니다.</p>' : '<p class="hint full">평소에는 제목에 [DWG] 를 넣은 메일(참조: ' + esc(CFG.INBOUND_ADDRESS) + ')로 자동 등록됩니다.</p>'}</div>`;
+    const dayIn = $('#formBody [name=distributed_at]'); const noIn = $('#formBody [name=dist_number]');
+    if (!t) dayIn.addEventListener('change', () => { if (dayIn.value) noIn.value = nextDistNumber(dayIn.value); });
+    $('#dwgFormXlsx').addEventListener('change', async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      try {
+        const res = await readDistExcel(null, f);
+        if (res.status !== 'DONE') return toast(res.note, true);
+        $('#formBody [name=drawings]').value = res.items.map((i) => [i.drawing_no, i.drawing_title || '', i.discipline || '', i.note || ''].join(' | ')).join('\n');
+        S.editing.listSource = res.source;
+        toast(`${res.source}: 도면 ${res.items.length}매를 채웠습니다.`);
+      } catch (err) { toast(friendlyError(err), true); }
+      e.target.value = '';
+    });
     $('#formDialog').showModal();
   }
 
+  // "도면번호 | 도면명 | 공종 | 비고" (구분: | 또는 탭 — 엑셀 복사·붙여넣기)
   function parseDrawingLines(text = '') {
-    return text.split('\n').map((l) => l.trim()).filter(Boolean).map((l, i) => {
+    const seen = new Set();
+    return text.split('\n').map((l) => l.replace(/\r/g, '')).filter((l) => l.trim()).map((l) => {
       let parts = l.split(/\s*[|\t]\s*/); if (parts.length === 1) parts = l.split(/\s{2,}/);
-      const [no, title = '', rev = ''] = parts;
-      return { seq: i + 1, drawing_no: no.trim(), drawing_title: title.trim() || null, revision: rev.trim() || null };
-    }).filter((d) => d.drawing_no);
+      const [no = '', title = '', disc = '', note = ''] = parts.map((x) => x.trim());
+      return { drawing_no: no, drawing_title: title || null, discipline: disc || null, note: note || null };
+    }).filter((d) => d.drawing_no && !seen.has(normNo(d.drawing_no)) && seen.add(normNo(d.drawing_no)))
+      .map((d, i) => ({ seq: i + 1, ...d }));
   }
 
   $('#newDocBtn').addEventListener('click', () => (isDwgView() ? openDwgForm() : openDocForm()));
@@ -1136,32 +1413,43 @@ window.PMIS_VERSION = '3.0';
   async function saveDwg() {
     const { t } = S.editing; const f = $('#formBody');
     const items = parseDrawingLines(fv('drawings'));
-    if (!items.length) throw new Error('도면 목록을 한 줄 이상 입력하세요.');
     const picked = $$('input[name=dwgusr]:checked', f);
     const companies = [...new Set(picked.map((i) => i.dataset.co))];
+    const day = fv('distributed_at');
+    if (!day) throw new Error('배포일을 입력하세요.');
+    const keepTime = t && kstDayOf(t.distributed_at) === day;
     const row = {
-      title: fv('title'), discipline: fv('discipline') || null, zones: splitList(fv('zones')),
-      related_docs: (fv('related_docs').toUpperCase().match(/(RFI|FCR)-\d{4}-\d{3,4}/g) || []),
+      title: fv('title'),
+      distributed_at: keepTime ? t.distributed_at : new Date(`${day}T09:00:00+09:00`).toISOString(),
+      related_docs: [...new Set((fv('related_docs') || '').split(/[,\s]+/).map((x) => x.trim()).filter(Boolean))],
       sharepoint_ref: fv('sharepoint_ref') || null, note: fv('note') || null,
       assigned_users: [...new Set([t ? t.created_by : S.me.id, ...(t?.assigned_users || []), ...picked.map((i) => i.value)].filter(Boolean))],
+      ...(items.length
+        ? { list_status: 'DONE', list_note: null, list_source: S.editing.listSource || (t && t.list_status === 'DONE' && t.list_source) || '직접 입력' }
+        : { list_status: t && t.list_status === 'PENDING' ? 'PENDING' : 'NOFILE', list_note: '도면목록이 비어 있습니다.' }),
     };
     let id = t?.id; let newCompanies = companies;
     if (t) {
       const { error } = await db.from('drawing_transmittals').update(row).eq('id', t.id);
       if (error) throw error;
-      await db.from('drawing_items').delete().eq('transmittal_id', t.id);
+      const del = await db.from('drawing_items').delete().eq('transmittal_id', t.id);
+      if (del.error) throw del.error;
       const had = (t.drawing_recipients || []).map((r) => r.company_name);
       const removed = had.filter((c) => !companies.includes(c));
       newCompanies = companies.filter((c) => !had.includes(c));
       if (removed.length) await db.from('drawing_recipients').delete().eq('transmittal_id', t.id).in('company_name', removed);
     } else {
       const { data, error } = await db.from('drawing_transmittals').insert({
-        ...row, dist_number: fv('dist_number').toUpperCase(), created_by: S.me.id, source_channel: 'WEB',
+        ...row, dist_number: nextDistNumber(day), created_by: S.me.id, source_channel: 'WEB',
       }).select().single();
-      if (error) throw error; id = data.id;
+      if (error) throw (/duplicate|23505/.test(error.message || '') ? new Error('같은 배포번호가 이미 있습니다. 새로고침 후 다시 등록하세요.') : error);
+      id = data.id;
     }
-    let r = await db.from('drawing_items').insert(items.map((i) => ({ ...i, transmittal_id: id })));
-    if (r.error) throw r.error;
+    let r;
+    if (items.length) {
+      r = await db.from('drawing_items').insert(items.map((i) => ({ ...i, transmittal_id: id })));
+      if (r.error) throw r.error;
+    }
     if (newCompanies.length) {
       r = await db.from('drawing_recipients').insert(newCompanies.map((c) => ({ transmittal_id: id, company_name: c })));
       if (r.error) throw r.error;

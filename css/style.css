@@ -307,3 +307,36 @@ dialog::backdrop{background:#1e34565c;backdrop-filter:blur(4px)}
 .orange-t{color:#b77929}.red-t{color:#c2463f}.blue-t{color:#2563eb}
 .usage-row{margin-bottom:18px}.usage-head{display:flex;justify-content:space-between;font-size:13px;color:#4a5f80;gap:10px;flex-wrap:wrap}
 @media(max-width:950px){.usage-mini{font-size:0;padding:6px}.usage-mini .bar{margin:0}}
+
+/* ---------- v3.1 도면배포: 목록/도면별 이력 전환 · 매트릭스 · 엑셀 미리보기 ---------- */
+#resultNote{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.seg{display:inline-flex;border:1px solid #d6e0ee;border-radius:9px;overflow:hidden;background:#fff}
+.seg button{border:0;background:#fff;padding:7px 14px;font-size:14px;color:#5b6f8d;cursor:pointer;font-weight:600}
+.seg button+button{border-left:1px solid #d6e0ee}
+.seg button.on{background:#2f63c4;color:#fff}
+.matrix-wrap{overflow:auto;max-height:70vh;border:1px solid #e1e8f3;border-radius:10px;background:#fff}
+.matrix{border-collapse:separate;border-spacing:0;font-size:14px;min-width:100%}
+.matrix th,.matrix td{border-bottom:1px solid #eef2f8;padding:8px 10px;white-space:nowrap;text-align:center}
+.matrix thead th{position:sticky;top:0;z-index:2;background:#f8fafd;color:#7d8ca1;font-weight:600;font-size:12px;border-bottom:1px solid #e1e8f3}
+.matrix .mx-no{position:sticky;left:0;z-index:1;background:#fff;text-align:left;font-weight:700;color:#2f63c4;min-width:96px}
+.matrix .mx-title{position:sticky;left:96px;z-index:1;background:#fff;text-align:left;color:#334761;max-width:300px;overflow:hidden;text-overflow:ellipsis;border-right:1px solid #e1e8f3}
+.matrix thead .mx-no,.matrix thead .mx-title{z-index:3;background:#f8fafd;color:#7d8ca1}
+.matrix .mx-cnt{font-weight:700;color:#334761}.matrix .mx-last{color:#6a7d9a;font-size:13px}
+.matrix .mx-col button{border:0;background:none;cursor:pointer;color:#334761;font-weight:700;font-size:13px;line-height:1.3}
+.matrix .mx-col small{display:block;color:#8a97ab;font-weight:500;font-size:11px}
+.matrix .mx-hit button{border:0;background:none;cursor:pointer;color:#2f63c4;font-size:16px;padding:0 4px}
+.matrix .mx-hit button:hover{color:#c4572f}
+.matrix tr.mx-group td{position:sticky;left:0;text-align:left;background:#f2f6fc;color:#4a5f80;font-weight:700;font-size:13px}
+.matrix tbody tr:hover td{background:#fafcff}
+.nth{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:9px;background:#fff1e3;color:#c46a1f;font-size:11px;font-weight:700}
+.list-tools{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.list-src{margin-bottom:8px}
+#dThread .notice{margin-bottom:12px}
+.preview-box{border:1px solid #c9dafb;background:#f5f9ff;border-radius:10px;padding:12px 14px;margin-bottom:14px}
+.preview-box p{margin:0 0 10px;font-size:14px;color:#334761}
+.preview-scroll{max-height:320px;overflow:auto;margin-bottom:10px}
+@media (max-width:720px){
+  .matrix .mx-title{position:static;max-width:160px}
+  .matrix{font-size:13px}
+  .seg button{padding:7px 10px}
+}
