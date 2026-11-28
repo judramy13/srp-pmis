@@ -360,3 +360,49 @@ dialog::backdrop{background:#1e34565c;backdrop-filter:blur(4px)}
 .rcpt-pop .pop-co small{display:block;font-weight:400;color:#8a97ab;font-size:12px}
 .rcpt-pop .pop-st{flex:none;font-size:12px;font-weight:700;color:#16a34a}.rcpt-pop .pop-row.wait .pop-st{color:#d97706}
 @media (hover:none){.rcpt-hover{cursor:pointer;text-decoration:underline dotted}.rcpt-pop{pointer-events:auto}}
+
+/* ---------- v3.5 문서 이미지 첨부 ---------- */
+.img-gallery{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;padding:10px;border-radius:10px;border:1px dashed transparent}
+.img-gallery.drop{border-color:#2f63c4;background:#f2f7ff}
+.img-thumb{position:relative;margin:0;width:150px}
+.img-thumb .img-frame{width:150px;height:110px;border:1px solid #e1e8f3;border-radius:8px;background:#f7f9fc;display:grid;place-items:center;overflow:hidden}
+.img-thumb img{width:100%;height:100%;object-fit:cover;cursor:zoom-in}
+.img-thumb figcaption{font-size:12px;color:#6a7d9a;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.img-thumb .img-del{position:absolute;top:4px;right:4px;width:24px;height:24px;border-radius:50%;border:0;background:rgba(24,43,75,.72);color:#fff;font-size:16px;line-height:1;cursor:pointer}
+.img-thumb .img-del:hover{background:#c0392b}
+.img-thumb.small,.img-thumb.small .img-frame{width:110px}.img-thumb.small .img-frame{height:80px}
+.img-pend{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.img-add{width:150px;height:110px;border:1px dashed #b9c8de;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:#5b6f8d;cursor:pointer;background:#fbfcfe}
+.img-add b{font-size:22px;line-height:1;color:#2f63c4}.img-add span{font-size:13px;font-weight:600}.img-add small{font-size:11px;color:#8a97ab}
+.img-add:hover{border-color:#2f63c4;background:#f2f7ff}
+.lightbox{position:fixed;inset:0;z-index:50;background:rgba(10,18,32,.86);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px}
+.lightbox[hidden]{display:none}
+.lightbox img{max-width:100%;max-height:calc(100% - 60px);object-fit:contain;border-radius:6px;background:#fff}
+.lightbox .lb-bar{display:flex;gap:10px;align-items:center;margin-top:12px;color:#fff;font-size:14px}
+.lightbox .lb-name{max-width:50vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:720px){.img-thumb,.img-thumb .img-frame,.img-add{width:calc(50vw - 40px)}}
+
+/* ---------- v3.6 메인 PDF 뷰어 ---------- */
+#dViewSeg button{padding:6px 14px;font-size:14px}
+.pdf-pane{flex:1;min-height:0;display:flex;flex-direction:column;background:#525c6b}
+.pdf-pane[hidden]{display:none}
+.pdf-bar{display:flex;align-items:center;gap:10px;padding:8px 14px;background:#3c4552;color:#fff;flex-wrap:wrap}
+.pdf-bar .pdf-name{font-size:14px;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pdf-bar .pdf-pages{font-size:12px;color:#c9d2de}
+.pdf-bar .pdf-tools{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.pdf-bar .btn{background:#4d5868;color:#fff;border-color:#5f6b7c}
+.pdf-bar .btn:hover{background:#5f6b7c}
+.pdf-final{margin:10px 14px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pdf-pages-wrap{flex:1;min-height:0;overflow:auto;padding:14px;display:flex;flex-direction:column;align-items:center;gap:12px}
+.pdf-page{background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.35);flex:none}
+.pdf-page canvas{width:100%;height:100%;display:block}
+.pdf-frame{width:100%;flex:1;min-height:70vh;border:0;background:#fff}
+.att-wrap{display:inline-flex;gap:4px;align-items:center}
+.btn.primary-line{border-color:#2f63c4;color:#2f63c4;background:#fff}
+.btn.primary-line:hover{background:#eef4ff}
+.main-tag{margin-left:6px}
+@media (max-width:720px){
+  .pdf-pane{flex:none}
+  .pdf-pages-wrap{max-height:none;overflow:visible;padding:8px}
+  .pdf-bar .pdf-name{max-width:100%}
+}

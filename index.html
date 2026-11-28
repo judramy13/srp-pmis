@@ -8,7 +8,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%232563eb'/%3E%3Cpath d='M8 29V14l9-4v19M19 29V7l10 4v18' fill='white'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="css/style.css?v=3.4">
+<link rel="stylesheet" href="css/style.css?v=3.6">
 </head>
 <body>
 
@@ -188,7 +188,8 @@
   </div>
   <div class="detail-body">
     <div class="viewer">
-      <div class="viewer-toolbar"><span class="toolbar-title" id="dToolbarTitle">진행 이력</span><span id="dFlow" class="flow"></span></div>
+      <div class="viewer-toolbar"><span class="seg" id="dViewSeg" hidden><button data-vmode="pdf">PDF 보기</button><button data-vmode="thread">진행 이력</button></span><span class="toolbar-title" id="dToolbarTitle">진행 이력</span><span id="dFlow" class="flow"></span></div>
+      <div class="pdf-pane" id="dPdf" hidden></div>
       <div class="thread" id="dThread"></div>
     </div>
     <div class="detail-info">
@@ -227,7 +228,7 @@
 <div class="toast" id="toast" role="status"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="js/config.js?v=3.4"></script>
-<script src="js/app.js?v=3.4"></script>
+<script src="js/config.js?v=3.6"></script>
+<script src="js/app.js?v=3.6"></script>
 </body>
 </html>

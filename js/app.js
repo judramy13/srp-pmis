@@ -659,6 +659,8 @@ window.PMIS_VERSION = '3.0';
     $('#tbReply').textContent = '수령 현황';
     $('#tbReply').hidden = kind !== 'dwg';   // 문서 회신은 메일로만
     $('#dToolbarTitle').textContent = kind === 'dwg' ? '배포 도면 목록' : '진행 이력';
+    S.viewModeTouched = false; pdfShownKey = null; $('#dPdf').innerHTML = ''; $('#dViewSeg').hidden = true;
+    $('#dPdf').hidden = true; $('#dThread').hidden = false; $('#dToolbarTitle').hidden = false;
     switchTab('info');
   }
 
@@ -719,11 +721,14 @@ window.PMIS_VERSION = '3.0';
           <br>받는 사람: ${esc((mail.to || []).map((a) => a.name || a.address).join(', '))}${mail.cc?.length ? `<br>참조: ${esc(mail.cc.map((a) => a.name || a.address).join(', '))}` : ''}
           <br>날짜: ${esc(mail.date ? fmt(mail.date) : '')}</div>
         <p class="info-label">첨부파일 (${atts.length})</p>
-        <div class="att-list">${atts.map((a, i) => `<button class="att" data-att="${i}">${esc(a.filename || `첨부${i + 1}`)} <small>${fmtSize(a.content?.byteLength)}</small></button>`).join('') || '<span class="hint">첨부 없음</span>'}</div>
+        <div class="att-list">${atts.map((a, i) => `<span class="att-wrap"><button class="att" data-att="${i}">${esc(a.filename || `첨부${i + 1}`)} <small>${fmtSize(a.content?.byteLength)}</small></button>${S.current?.kind === 'doc' && isPosco() && (isPdfName(a.filename) || a.mimeType === 'application/pdf') ? `<button class="btn sm primary-line" data-att-main="${i}">메인으로 띄우기</button>` : ''}</span>`).join('') || '<span class="hint">첨부 없음</span>'}</div>
         <p class="info-label" style="margin-top:14px">본문</p><div class="mail-body">${esc(body.slice(0, 20000))}</div></div>`;
       $$('[data-att]', box).forEach((b) => b.addEventListener('click', () => {
         const a = atts[+b.dataset.att];
         saveBlob(new Blob([a.content], { type: a.mimeType || 'application/octet-stream' }), a.filename || 'attachment');
+      }));
+      $$('[data-att-main]', box).forEach((b) => b.addEventListener('click', () => {
+        const a = atts[+b.dataset.attMain]; b.disabled = true; chooseMainFromMail(a.filename || '첨부.pdf', a.content);
       }));
     } catch (e) { box.innerHTML = `<div class="notice warn">메일을 열 수 없습니다: ${esc(e.message || e)}</div>`; }
   }
@@ -744,10 +749,11 @@ window.PMIS_VERSION = '3.0';
         <span class="hint">과거 자료나 메일로 오지 않은 파일 (관리자)</span></div>` : ''}
       ${rows.length ? rows.map((r, i) => `<div class="file-item" data-path="${esc(r.storage_path)}" data-kind="${r.kind}" data-name="${esc(r.file_name || '')}">
           <div class="file-head"><span class="tag ${r.kind === 'EMAIL' ? 'blue' : 'green'}">v${i + 1} ${r.kind === 'EMAIL' ? '메일' : '파일'}</span>
-            <b>${esc(r.kind === 'EMAIL' ? (r.subject || '(제목 없음)') : r.file_name)}</b></div>
+            <b>${esc(r.kind === 'EMAIL' ? (r.subject || '(제목 없음)') : r.file_name)}</b>${col === 'document_id' && S.current?.doc?.main_file_id === r.id ? '<span class="tag purple main-tag">메인 PDF</span>' : ''}</div>
           <div class="file-sub">${esc(r.from_name || '')} ${r.from_email ? `&lt;${esc(r.from_email)}&gt;` : ''} · ${fmt(r.received_at)} · ${fmtSize(r.size_bytes)}</div>
           <div class="people">${r.kind === 'EMAIL' ? '<button class="btn sm" data-fa="open">메일·첨부 열기</button>' : ''}
             <button class="btn sm" data-fa="down">${r.kind === 'EMAIL' ? '원본(.eml) 받기' : '내려받기'}</button>
+            ${col === 'document_id' && isPosco() && r.kind === 'FILE' && isPdfName(r.file_name) && S.current?.doc?.main_file_id !== r.id ? `<button class="btn sm primary-line" data-fa="main" data-id="${r.id}">메인으로 띄우기</button>` : ''}
             ${isPosco() ? `<button class="btn danger sm" data-fa="del" data-id="${r.id}">삭제</button>` : ''}</div>
           <div class="file-open"></div></div>`).join('')
         : '<p class="hint">보관된 메일·파일이 없습니다. 이 문서 메일에 inbound@srp-pmis.kr 을 참조로 넣으면 자동 보관됩니다.</p>'}`;
@@ -767,6 +773,7 @@ window.PMIS_VERSION = '3.0';
       if (error) return toast(friendlyError(error), true);
       return saveBlob(data, item.dataset.kind === 'EMAIL' ? `${(item.querySelector('b').textContent || 'mail').slice(0, 80)}.eml` : item.dataset.name);
     }
+    if (b.dataset.fa === 'main') return chooseMainFile(b.dataset.id);
     if (b.dataset.fa === 'del') {
       if (!confirm('이 파일을 삭제할까요? 되돌릴 수 없습니다.')) return;
       await db.storage.from('pmis').remove([path]);
@@ -776,9 +783,38 @@ window.PMIS_VERSION = '3.0';
     }
   });
 
+  /* ---------- 이미지: 큰 사진은 올리기 전에 줄여서 저장공간(1GB) 절약 ---------- */
+  const IMG_RE = /\.(jpe?g|png|gif|webp|bmp)$/i;
+  const isImageFile = (f) => /^image\//.test(f.type || '') || IMG_RE.test(f.name || '');
+  async function shrinkImage(f) {
+    if (!/^image\/(jpeg|png|webp|bmp)$/.test(f.type) || f.size < 600 * 1024 || !window.createImageBitmap) return f;
+    try {
+      const bmp = await createImageBitmap(f);
+      const sc = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas'); c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc);
+      const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(bmp, 0, 0, c.width, c.height);
+      const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85));
+      if (!blob || blob.size >= f.size) return f;
+      return new File([blob], `${f.name.replace(/\.[^.]+$/, '')}.jpg`, { type: 'image/jpeg' });
+    } catch { return f; }
+  }
+  // 붙여넣기 이미지 이름: image.png → 붙여넣기_20261128_184012.png
+  const pastedName = (f, i = 0) => {
+    if (f.name && !/^image\.(png|jpe?g|gif|webp)$/i.test(f.name)) return f;
+    const d = new Date(); const p = (n) => String(n).padStart(2, '0');
+    const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+    return new File([f], `붙여넣기_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}${i ? `_${i}` : ''}.${ext}`, { type: f.type });
+  };
+  const imagesFrom = (list) => [...(list || [])].filter(isImageFile).map(pastedName);
+
   async function uploadFiles(col, id, files) {
+    await uploadCore(col, id, files);
+    refreshDetail(false); loadUsage();
+  }
+  async function uploadCore(col, id, files) {
     const folder = col === 'transmittal_id' ? 'dwg' : 'doc';
-    for (const f of files) {
+    for (const raw of files) {
+      const f = isImageFile(raw) ? await shrinkImage(raw) : raw;
       const ext = (f.name.match(/\.[A-Za-z0-9]{1,8}$/) || [''])[0];
       const path = `${folder}/${id}/${Date.now()}_${Math.random().toString(36).slice(2, 10)}${ext}`;
       toast(`${f.name} 올리는 중…`);
@@ -790,7 +826,8 @@ window.PMIS_VERSION = '3.0';
       });
       if (error) toast(friendlyError(error), true);
     }
-    toast('업로드했습니다.'); refreshDetail(false); loadUsage();
+    toast('업로드했습니다.');
+    if (col === 'document_id') pdfShownKey = null;   // 새 PDF가 생겼을 수 있으니 메인 PDF 다시 확인
   }
 
   async function renderLogTab(col, id) {
@@ -799,6 +836,248 @@ window.PMIS_VERSION = '3.0';
       <span>${esc(l.recipient)}</span><span class="tag ${l.status === 'SENT' ? 'green' : 'red'}" title="${esc(l.error || '')}">${esc(l.status)}</span><small>${fmt(l.sent_at)}</small></div>
       ${l.error ? `<div class="hint">${esc(l.error)}</div>` : ''}`).join('') : '<p class="hint">발송 이력이 없습니다.</p>';
   }
+
+  /* ============================== 메인 PDF 뷰어 (RFI/FCR) ============================== */
+  // 브라우저·휴대폰 어디서나 같은 모양으로 보이도록 pdf.js 로 직접 그림. 실패하면 브라우저 기본 뷰어.
+  const PDFJS_VER = '4.10.38';
+  const PDFJS_URL = CFG.PDFJS_URL || `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VER}/build/pdf.min.mjs`;
+  const PDFJS_WORKER = CFG.PDFJS_WORKER_URL || `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VER}/build/pdf.worker.min.mjs`;
+  let pdfjsLib = null;
+  async function loadPdfjs() {
+    if (pdfjsLib) return pdfjsLib;
+    const lib = await import(PDFJS_URL);
+    const src = await (await fetch(PDFJS_WORKER)).text();      // 다른 도메인 worker 제한 회피
+    lib.GlobalWorkerOptions.workerPort = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })), { type: 'module' });
+    pdfjsLib = lib; return lib;
+  }
+  const isPdfName = (n = '') => /\.pdf$/i.test(n);
+  const isFinalStatus = (doc) => FLOW[doc.doc_type].at(-1) === doc.status;
+
+  // 메인 PDF 찾기: ① 관리자가 지정한 파일 ② 없으면 가장 먼저 온 PDF (직접 올린 파일 또는 메일 첨부)
+  async function resolveMainPdf(doc) {
+    const { data: arcs, error } = await db.from('mail_archives').select('*').eq('document_id', doc.id).order('received_at');
+    if (error) throw error;
+    const rows = arcs || [];
+    const dl = async (path) => { const r = await db.storage.from('pmis').download(path); if (r.error) throw r.error; return r.data.arrayBuffer(); };
+    if (doc.main_file_id) {
+      const m = rows.find((r) => r.id === doc.main_file_id);
+      if (m) return { name: m.file_name, buf: await dl(m.storage_path), archiveId: m.id, auto: doc.main_file_auto !== false };
+    }
+    let mailsTried = 0;
+    for (const r of rows) {
+      if (r.kind === 'FILE' && isPdfName(r.file_name)) return { name: r.file_name, buf: await dl(r.storage_path), archiveId: r.id, auto: true, needLink: true };
+      if (r.kind === 'EMAIL' && mailsTried < 3) {
+        mailsTried += 1;
+        const mail = await (await loadPostal()).parse(await dl(r.storage_path));
+        const a = (mail.attachments || []).find((x) => isPdfName(x.filename) || x.mimeType === 'application/pdf');
+        if (a) return { name: a.filename || '첨부.pdf', buf: a.content, auto: true, fromMail: r, needCopy: true };
+      }
+    }
+    return null;
+  }
+
+  // 메일 속 PDF는 따로 한 부 저장해 두고(다음부터 메일 전체를 받지 않도록) 메인으로 연결
+  async function saveMainCopy(docId, name, buf, { auto, claim }) {
+    const path = `doc/${docId}/${Date.now()}_main_${Math.random().toString(36).slice(2, 8)}.pdf`;
+    const up = await db.storage.from('pmis').upload(path, new Blob([buf], { type: 'application/pdf' }), { contentType: 'application/pdf' });
+    if (up.error) throw up.error;
+    const { data: row, error } = await db.from('mail_archives').insert({
+      document_id: docId, kind: 'FILE', storage_path: path, file_name: name, size_bytes: buf.byteLength,
+      uploaded_by: S.me.id, from_name: '메인 PDF (메일 첨부에서 저장)', from_email: S.me.email,
+    }).select().single();
+    if (error) { await db.storage.from('pmis').remove([path]); throw error; }
+    const ok = await linkMain(docId, row.id, { auto, claim });
+    if (!ok) { await db.from('mail_archives').delete().eq('id', row.id); await db.storage.from('pmis').remove([path]); }
+    return ok;
+  }
+  async function linkMain(docId, fileId, { auto, claim = false }) {
+    let q = db.from('documents').update({ main_file_id: fileId, main_file_auto: auto }).eq('id', docId);
+    if (claim) q = q.is('main_file_id', null);
+    const { data, error } = await q.select('id');
+    if (error) throw error;
+    return (data || []).length > 0;
+  }
+
+  let pdfShownKey = null; let pdfBlobUrl = null; let pdfDoc = null;
+  function setViewMode(mode) {
+    S.viewMode = mode;
+    $('#dPdf').hidden = mode !== 'pdf'; $('#dThread').hidden = mode === 'pdf';
+    $$('#dViewSeg [data-vmode]').forEach((b) => b.classList.toggle('on', b.dataset.vmode === mode));
+    $('#dToolbarTitle').hidden = !$('#dViewSeg').hidden;
+  }
+  $('#dViewSeg').addEventListener('click', (e) => { const b = e.target.closest('[data-vmode]'); if (b) { S.viewModeTouched = true; setViewMode(b.dataset.vmode); } });
+
+  async function renderMainPdf(doc, force = false) {
+    const key = `${doc.id}|${doc.main_file_id || ''}`;
+    if (!force && key === pdfShownKey) { $('#pdfFinalHint')?.toggleAttribute('hidden', !(isPosco() && isFinalStatus(doc) && doc.main_file_auto !== false)); return; }
+    pdfShownKey = key;
+    const pane = $('#dPdf');
+    pane.innerHTML = '<div class="loading"><span class="spinner"></span>PDF를 불러오는 중</div>';
+    let res;
+    try { res = await resolveMainPdf(doc); } catch (e) { res = null; console.warn(e); }
+    if (S.current?.id !== doc.id) return;
+    if (!res) {
+      $('#dViewSeg').hidden = true; setViewMode('thread'); pane.innerHTML = '';
+      return;
+    }
+    $('#dViewSeg').hidden = false;
+    if (!S.viewModeTouched) setViewMode('pdf'); else setViewMode(S.viewMode);
+    // 관리자: 자동으로 찾은 PDF를 메인으로 연결 (메일 속 PDF는 한 부 저장)
+    if (isPosco() && !doc.main_file_id) {
+      try {
+        const ok = res.needCopy ? await saveMainCopy(doc.id, res.name, res.buf, { auto: true, claim: true })
+          : res.needLink ? await linkMain(doc.id, res.archiveId, { auto: true, claim: true }) : false;
+        if (ok) { pdfShownKey = null; loadAll(); }
+      } catch (e) { console.warn('메인 PDF 자동 연결 실패', e); }
+    }
+    if (pdfBlobUrl) URL.revokeObjectURL(pdfBlobUrl);
+    const bytes = res.buf.slice(0);
+    pdfBlobUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    pane.innerHTML = `<div class="pdf-bar"><b class="pdf-name" title="${esc(res.name)}">${esc(res.name)}</b><span class="pdf-pages"></span>
+        <span class="pdf-tools"><button class="btn sm" data-pdf="out" title="축소">－</button><button class="btn sm" data-pdf="fit">폭 맞춤</button><button class="btn sm" data-pdf="in" title="확대">＋</button>
+        <button class="btn sm" data-pdf="new">새 창</button><button class="btn sm" data-pdf="down">내려받기</button></span></div>
+      <div class="notice warn pdf-final" id="pdfFinalHint" ${isPosco() && isFinalStatus(doc) && doc.main_file_auto !== false ? '' : 'hidden'}>종결된 문서입니다. 회신이 반영된 최종 PDF를 메인으로 지정하세요.
+        <button class="btn sm" data-pdf="pick">첨부·원본에서 선택</button></div>
+      <div class="pdf-pages-wrap"></div>`;
+    pane.dataset.name = res.name;
+    S.pdfZoom = 1;
+    await drawPdf(res.buf);
+  }
+
+  async function drawPdf(buf) {
+    const wrap = $('#dPdf .pdf-pages-wrap'); if (!wrap) return;
+    try {
+      const lib = await loadPdfjs();
+      if (pdfDoc) { pdfDoc.destroy(); pdfDoc = null; }
+      const base = PDFJS_URL.replace(/build\/pdf\.min\.mjs$/, '');
+      pdfDoc = await lib.getDocument({ data: new Uint8Array(buf.slice(0)), isEvalSupported: false,
+        cMapUrl: `${base}cmaps/`, cMapPacked: true, standardFontDataUrl: `${base}standard_fonts/` }).promise;   // 한글 등 내장 안 된 글꼴용
+      $('#dPdf .pdf-pages').textContent = `${pdfDoc.numPages}쪽`;
+      await layoutPdf();
+    } catch (e) {
+      console.warn('pdf.js 실패 → 브라우저 뷰어', e);
+      wrap.innerHTML = `<iframe class="pdf-frame" src="${pdfBlobUrl}" title="PDF"></iframe>
+        <p class="hint pad-x">PDF를 그리지 못해 브라우저 기본 뷰어로 표시합니다. 보이지 않으면 [새 창] 또는 [내려받기]를 눌러주세요.</p>`;
+    }
+  }
+  async function layoutPdf() {
+    const wrap = $('#dPdf .pdf-pages-wrap'); if (!wrap || !pdfDoc) return;
+    const docRef = pdfDoc;
+    wrap.innerHTML = '';
+    const width = Math.max(280, wrap.clientWidth - 28);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const io = new IntersectionObserver((ents) => ents.forEach(async (en) => {
+      if (!en.isIntersecting || en.target.dataset.done) return;
+      en.target.dataset.done = '1'; io.unobserve(en.target);
+      const page = await docRef.getPage(Number(en.target.dataset.page));
+      const vp = page.getViewport({ scale: Number(en.target.dataset.scale) * dpr });
+      const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+      en.target.appendChild(c);
+      await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    }), { root: wrap, rootMargin: '600px 0px' });
+    for (let i = 1; i <= docRef.numPages; i += 1) {
+      const page = await docRef.getPage(i);
+      const base = page.getViewport({ scale: 1 });
+      const scale = (width / base.width) * (S.pdfZoom || 1);
+      const div = document.createElement('div'); div.className = 'pdf-page';
+      div.style.width = `${base.width * scale}px`; div.style.height = `${base.height * scale}px`;
+      div.dataset.page = i; div.dataset.scale = scale;
+      wrap.appendChild(div); io.observe(div);
+    }
+  }
+  $('#dPdf').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pdf]'); if (!b) return;
+    const a = b.dataset.pdf;
+    if (a === 'in' || a === 'out' || a === 'fit') { S.pdfZoom = a === 'fit' ? 1 : Math.min(3, Math.max(0.5, (S.pdfZoom || 1) * (a === 'in' ? 1.25 : 0.8))); layoutPdf(); }
+    if (a === 'new' && pdfBlobUrl) window.open(pdfBlobUrl, '_blank', 'noopener');
+    if (a === 'down' && pdfBlobUrl) fetch(pdfBlobUrl).then((r) => r.blob()).then((bl) => saveBlob(bl, $('#dPdf').dataset.name || 'document.pdf'));
+    if (a === 'pick') switchTab('files');
+  });
+  let pdfResizeT = null;
+  window.addEventListener('resize', () => { clearTimeout(pdfResizeT); pdfResizeT = setTimeout(() => { if (!$('#dPdf').hidden && pdfDoc) layoutPdf(); }, 250); });
+
+  // [첨부·원본]에서 메인 지정
+  async function chooseMainFile(fileId) {
+    try { await linkMain(S.current.id, fileId, { auto: false }); toast('메인 PDF로 지정했습니다.'); await loadAll(); refreshDoc(false); }
+    catch (e) { toast(friendlyError(e), true); }
+  }
+  async function chooseMainFromMail(name, buf) {
+    try {
+      await saveMainCopy(S.current.id, name, buf, { auto: false, claim: false });
+      toast('메인 PDF로 지정했습니다.'); await loadAll(); refreshDoc(false);
+    } catch (e) { toast(friendlyError(e), true); }
+  }
+
+  /* ============================== 문서 이미지 (최초 발송 카드 안) ============================== */
+  let imgUrls = [];
+  async function renderDocImages(id) {
+    const box = $('#docImgs'); if (!box) return;
+    imgUrls.forEach((u) => URL.revokeObjectURL(u)); imgUrls = [];
+    const { data, error } = await db.from('mail_archives').select('id,storage_path,file_name,size_bytes')
+      .eq('document_id', id).eq('kind', 'FILE').order('received_at');
+    if (error || S.current?.id !== id) return;
+    const imgs = (data || []).filter((r) => IMG_RE.test(r.file_name || ''));
+    if (!imgs.length && !isPosco()) { box.hidden = true; return; }
+    box.hidden = false;
+    box.innerHTML = `${imgs.map((r) => `<figure class="img-thumb" data-path="${esc(r.storage_path)}" data-name="${esc(r.file_name)}">
+        <div class="img-frame"><span class="spinner"></span></div><figcaption title="${esc(r.file_name)}">${esc(r.file_name)}</figcaption>
+        ${isPosco() ? `<button class="img-del" data-img-del="${r.id}" title="이미지 삭제" aria-label="삭제">×</button>` : ''}</figure>`).join('')}
+      ${isPosco() ? `<label class="img-add"><input type="file" accept="image/*" multiple hidden data-img-up><b>+</b><span>이미지 추가</span><small>붙여넣기(Ctrl+V)·끌어놓기</small></label>` : ''}`;
+    await Promise.all(imgs.map(async (r) => {
+      const { data: blob } = await db.storage.from('pmis').download(r.storage_path);
+      const fig = box.querySelector(`.img-thumb[data-path="${CSS.escape(r.storage_path)}"] .img-frame`);
+      if (!fig || S.current?.id !== id) return;
+      if (!blob) { fig.innerHTML = '<span class="hint">불러오기 실패</span>'; return; }
+      const url = URL.createObjectURL(blob); imgUrls.push(url);
+      fig.innerHTML = `<img src="${url}" alt="${esc(r.file_name)}" loading="lazy">`;
+    }));
+  }
+  async function addDocImages(files) {
+    const imgs = imagesFrom(files);
+    if (!imgs.length || S.current?.kind !== 'doc' || !isPosco()) return;
+    await uploadCore('document_id', S.current.id, imgs);
+    renderDocImages(S.current.id); renderFilesTab('document_id', S.current.id); loadUsage();
+  }
+  // 확대 보기
+  const lightbox = document.createElement('div'); lightbox.className = 'lightbox'; lightbox.hidden = true;
+  lightbox.innerHTML = '<img alt=""><div class="lb-bar"><span class="lb-name"></span><button class="btn sm" data-lb="down">내려받기</button><button class="btn sm" data-lb="close">닫기</button></div>';
+  $('#detailDialog').appendChild(lightbox);
+  const closeLightbox = () => { lightbox.hidden = true; };
+  lightbox.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-lb]');
+    if (b?.dataset.lb === 'down') { fetch($('img', lightbox).src).then((r) => r.blob()).then((bl) => saveBlob(bl, $('.lb-name', lightbox).textContent)); return; }
+    if (b?.dataset.lb === 'close' || e.target === lightbox) closeLightbox();
+  });
+  $('#detailDialog').addEventListener('cancel', (e) => { if (!lightbox.hidden) { e.preventDefault(); closeLightbox(); } });
+  $('#dThread').addEventListener('click', async (e) => {
+    const img = e.target.closest('.img-thumb img');
+    if (img) { $('img', lightbox).src = img.src; $('.lb-name', lightbox).textContent = img.alt; lightbox.hidden = false; return; }
+    const del = e.target.closest('[data-img-del]');
+    if (del) {
+      const fig = del.closest('.img-thumb');
+      if (!confirm(`"${fig.dataset.name}" 이미지를 삭제할까요? 되돌릴 수 없습니다.`)) return;
+      await db.storage.from('pmis').remove([fig.dataset.path]);
+      const { error } = await db.from('mail_archives').delete().eq('id', del.dataset.imgDel);
+      if (error) return toast(friendlyError(error), true);
+      toast('삭제했습니다.'); renderDocImages(S.current.id); renderFilesTab('document_id', S.current.id); loadUsage();
+    }
+  });
+  $('#dThread').addEventListener('change', (e) => { const i = e.target.closest('[data-img-up]'); if (i) { addDocImages(i.files); i.value = ''; } });
+  $('#dThread').addEventListener('dragover', (e) => { if (S.current?.kind === 'doc' && isPosco() && [...(e.dataTransfer?.items || [])].some((x) => x.kind === 'file')) { e.preventDefault(); $('#docImgs')?.classList.add('drop'); } });
+  $('#dThread').addEventListener('dragleave', () => $('#docImgs')?.classList.remove('drop'));
+  $('#dThread').addEventListener('drop', (e) => {
+    $('#docImgs')?.classList.remove('drop');
+    if (S.current?.kind !== 'doc' || !isPosco()) return;
+    const imgs = imagesFrom(e.dataTransfer?.files); if (!imgs.length) return;
+    e.preventDefault(); addDocImages(imgs);
+  });
+  // 상세 화면에서 캡처 이미지 붙여넣기 (입력칸 밖)
+  document.addEventListener('paste', (e) => {
+    if (!$('#detailDialog').open || $('#formDialog').open || S.current?.kind !== 'doc' || !isPosco()) return;
+    if (/INPUT|TEXTAREA/.test(document.activeElement?.tagName || '')) return;
+    const imgs = imagesFrom(e.clipboardData?.files); if (!imgs.length) return;
+    e.preventDefault(); addDocImages(imgs);
+  });
 
   /* ============================== RFI / FCR 상세 ============================== */
   async function openDetail(id) { openShell('doc', id); await refreshDoc(true); }
@@ -827,6 +1106,7 @@ window.PMIS_VERSION = '3.0';
         <strong>${esc(userName(doc.created_by))}</strong>${groupTag(S.dir.get(doc.created_by)?.group_type || 'posco')}
         <span class="tag gray">${doc.source_channel === 'EMAIL' ? '메일' : '웹'}</span><span class="when">${fmt(doc.created_at)}</span></div>
         <div class="msg-body">${esc(doc.content || '(내용 없음)')}</div>
+        <div class="img-gallery" id="docImgs" hidden></div>
         ${doc.drawing_refs ? `<div class="msg-foot"><span>관련도면 ${esc(doc.drawing_refs)}</span></div>` : ''}</article>`;
     $('#dThread').innerHTML = origin + replies.map((x) => `<article class="msg">
         <div class="msg-head"><span class="tag ${ACTION_COLOR[x.action_label] || ''}">${esc(x.action_label)}</span>
@@ -837,6 +1117,8 @@ window.PMIS_VERSION = '3.0';
       </article>`).join('');
 
     renderDocInfo(doc);
+    renderDocImages(doc.id);
+    renderMainPdf(doc);
     renderFilesTab('document_id', doc.id);
     if (isPosco()) renderLogTab('document_id', doc.id);
   }
@@ -924,7 +1206,9 @@ window.PMIS_VERSION = '3.0';
     const { error } = await db.from('documents').update({ status: e.target.value }).eq('id', S.current.id);
     if (error) return toast(friendlyError(error), true);
     toast(`상태를 [${STATUS[e.target.value]}](으)로 변경했습니다.`);
-    await loadAll(); refreshDoc(false);
+    await loadAll(); await refreshDoc(false);
+    const d = S.current?.doc;
+    if (d && isFinalStatus(d) && d.main_file_auto !== false) { switchTab('files'); toast('종결되었습니다. 최종 회신 PDF의 [메인으로 띄우기]를 눌러주세요.'); }
   });
 
   $('#tab-info').addEventListener('change', async (e) => {
@@ -1306,7 +1590,7 @@ window.PMIS_VERSION = '3.0';
     .map((d) => `<option value="${esc(d)}">`).join('');
 
   function openDocForm(doc = null) {
-    S.editing = { kind: 'doc', doc };
+    S.editing = { kind: 'doc', doc, images: [] };
     const types = ['RFI', 'FCR'].filter(can);
     const type = doc?.doc_type || types[0];
     $('#formTitle').textContent = doc ? '문서 정보 수정' : 'RFI / FCR 신규 등록';
@@ -1324,6 +1608,9 @@ window.PMIS_VERSION = '3.0';
       <label>관련도면<input name="drawing_refs" class="text-input" value="${esc(doc?.drawing_refs || '')}" placeholder="S-102, S-105"></label>
       <label class="full">사내 SharePoint 경로<input name="sharepoint_ref" class="text-input" value="${esc(doc?.sharepoint_ref || '')}" placeholder="BIM주간회의자료/FCR_008"></label>
       <label class="full">내용요약<textarea name="content" required>${esc(doc?.content || '')}</textarea></label>
+      <div class="full"><p class="info-label">이미지 첨부 <span class="hint">사진·캡처 선택, 또는 내용요약 칸에 붙여넣기(Ctrl+V)${doc ? ' · 기존 이미지는 상세 화면에서 관리' : ''}</span></p>
+        <div class="img-pend" id="imgPend"></div>
+        <label class="btn sm">이미지 선택<input type="file" id="formImgs" accept="image/*" multiple hidden></label></div>
       ${recipientPicker(doc)}
       <p class="hint full">웹 등록은 사내 결재 완료 건만 진행하세요. 일반적으로는 결재 후 메일 발송(참조: ${esc(CFG.INBOUND_ADDRESS)})으로 자동 등록됩니다.</p></div>`;
     const typeSel = $('#formBody [name=doc_type]'); const numIn = $('#formBody [name=doc_number]');
@@ -1339,6 +1626,21 @@ window.PMIS_VERSION = '3.0';
     const showKey = () => { const r = parseDocRef(numIn.value); $('#keyHint').textContent = r ? `→ ${r.key}${r.type !== typeSel.value ? ' (구분 불일치)' : ''}` : '→ 인식 불가'; };
     numIn.addEventListener('input', showKey); showKey();
     typeSel.addEventListener('change', () => { if (!doc) numIn.value = numIn.value.replace(/(RFI|FCR)/i, typeSel.value); showKey(); });
+    // 이미지: 선택 / 내용칸에 붙여넣기 → 저장할 때 함께 업로드
+    const pendUrls = [];
+    const showPend = () => {
+      pendUrls.splice(0).forEach((u) => URL.revokeObjectURL(u));
+      $('#imgPend').innerHTML = S.editing.images.map((f, i) => { const u = URL.createObjectURL(f); pendUrls.push(u);
+        return `<figure class="img-thumb small"><div class="img-frame"><img src="${u}" alt=""></div><figcaption>${esc(f.name)}</figcaption><button type="button" class="img-del" data-pend="${i}">×</button></figure>`; }).join('');
+    };
+    const addPend = (list) => { const imgs = imagesFrom(list).map((f, i) => pastedName(f, S.editing.images.length + i)); if (imgs.length) { S.editing.images.push(...imgs); showPend(); } return imgs.length; };
+    $('#formImgs').addEventListener('change', (e) => { addPend(e.target.files); e.target.value = ''; });
+    $('#formBody [name=content]').addEventListener('paste', (e) => {
+      const n = addPend(e.clipboardData?.files);
+      if (n && !(e.clipboardData.getData('text/plain') || '').trim()) e.preventDefault();
+      if (n) toast(`이미지 ${n}장을 첨부 목록에 넣었습니다.`);
+    });
+    $('#imgPend').addEventListener('click', (e) => { const b = e.target.closest('[data-pend]'); if (b) { S.editing.images.splice(Number(b.dataset.pend), 1); showPend(); } });
     $('#formDialog').showModal();
   }
 
@@ -1446,8 +1748,10 @@ window.PMIS_VERSION = '3.0';
       if (error) throw error; saved = data;
       notifyServer({ document_id: saved.id });
     }
+    const imgs = S.editing.images || [];
     $('#formDialog').close(); toast(doc ? '저장되었습니다.' : '등록되었습니다.');
-    await loadAll(); openDetail(saved.id);
+    if (imgs.length) await uploadCore('document_id', saved.id, imgs);
+    await loadAll(); openDetail(saved.id); if (imgs.length) loadUsage();
   }
 
   async function saveDwg() {
