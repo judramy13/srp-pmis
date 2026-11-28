@@ -298,3 +298,12 @@ dialog::backdrop{background:#1e34565c;backdrop-filter:blur(4px)}
 .resp-table th,.resp-table td.c{white-space:nowrap}.resp-table td:first-child{min-width:70px}
 .resp-add{display:flex;gap:6px;margin:10px 0 6px}.resp-add .text-input{height:32px;padding:4px 8px}
 .icon-button.sm{width:24px;height:24px;font-size:16px;padding:2px}
+
+/* ---------- v3.0: 저장공간 ---------- */
+.usage-mini{display:block;width:100%;text-align:left;padding:8px 8px 10px;margin:0 0 10px;border-radius:8px;background:#f6f9ff;font-size:11px;color:#5d7191}
+.usage-mini:hover{background:#edf3ff}
+.bar{display:block;height:6px;border-radius:99px;background:#e3eaf5;overflow:hidden;margin-top:5px}.bar.big{height:10px}
+.bar b{display:block;height:100%;border-radius:99px}.bar b.blue{background:#2563eb}.bar b.orange{background:#d9952f}.bar b.red{background:#d9534f}
+.orange-t{color:#b77929}.red-t{color:#c2463f}.blue-t{color:#2563eb}
+.usage-row{margin-bottom:18px}.usage-head{display:flex;justify-content:space-between;font-size:13px;color:#4a5f80;gap:10px;flex-wrap:wrap}
+@media(max-width:950px){.usage-mini{font-size:0;padding:6px}.usage-mini .bar{margin:0}}

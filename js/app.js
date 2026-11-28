@@ -1,5 +1,5 @@
-/* 서리풀 북측 RFI / FCR / 도면배포 PMIS — 프론트엔드 v2.9 (Vanilla JS + Supabase) */
-window.PMIS_VERSION = '2.9';
+/* 서리풀 북측 RFI / FCR / 도면배포 PMIS — 프론트엔드 v3.0 (Vanilla JS + Supabase) */
+window.PMIS_VERSION = '3.0';
 'use strict';
 (() => {
   const CFG = window.PMIS_CONFIG;
@@ -282,6 +282,7 @@ window.PMIS_VERSION = '2.9';
     S.resp = {}; (resp.data || []).forEach((r) => { (S.resp[r.document_id] ||= []).push(r); });
     S.dwg = (dwg.data || []).map((t) => ({ ...t, drawing_items: (t.drawing_items || []).sort((a, b) => a.seq - b.seq) }));
     $('#syncTime').textContent = `동기화 ${fmt(new Date())}`;
+    loadUsage();
     render();
   }
 
@@ -550,6 +551,7 @@ window.PMIS_VERSION = '2.9';
   }
 
   $$('.nav-item').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
+  $('#usageMini').addEventListener('click', () => loadUsage(true));
   // 좌상단 로고 → 전체 현황 (권한 없으면 첫 메뉴)
   $('.sidebar .brand').addEventListener('click', (e) => {
     e.preventDefault();
@@ -615,6 +617,42 @@ window.PMIS_VERSION = '2.9';
   }
 
   const refreshDetail = (rebuild) => (S.current?.kind === 'dwg' ? refreshDwg(rebuild) : refreshDoc(rebuild));
+
+  /* ---------- 저장공간 사용량 (최고관리자) ---------- */
+  const LIMIT = { storage: (CFG.STORAGE_LIMIT_MB || 1024) * 1048576, db: (CFG.DB_LIMIT_MB || 500) * 1048576 };
+  const fmtBig = (b) => (b >= 1073741824 ? `${(b / 1073741824).toFixed(2)}GB` : b >= 1048576 ? `${(b / 1048576).toFixed(1)}MB` : `${Math.round((b || 0) / 1024)}KB`);
+  const level = (pct) => (pct >= 95 ? 'red' : pct >= 80 ? 'orange' : 'blue');
+  async function loadUsage(open = false) {
+    if (S.me?.role !== 'super') return;
+    const { data, error } = await db.rpc('storage_usage');
+    if (error) { if (open) toast(friendlyError(error), true); return; }
+    S.usage = data;
+    const pct = Math.min(100, (data.storage_bytes / LIMIT.storage) * 100);
+    const mini = $('#usageMini'); mini.hidden = false;
+    mini.innerHTML = `<span>저장공간 ${fmtBig(data.storage_bytes)} / ${fmtBig(LIMIT.storage)}</span>
+      <i class="bar"><b class="${level(pct)}" style="width:${pct.toFixed(1)}%"></b></i>`;
+    if (open) renderUsage();
+  }
+  function usageBar(label, used, limit, foot) {
+    const pct = Math.min(100, (used / limit) * 100);
+    return `<div class="usage-row"><div class="usage-head"><b>${label}</b><span>${fmtBig(used)} / ${fmtBig(limit)} · <b class="${level(pct)}-t">${pct.toFixed(1)}%</b></span></div>
+      <i class="bar big"><b class="${level(pct)}" style="width:${pct.toFixed(1)}%"></b></i><div class="hint">${foot}</div></div>`;
+  }
+  function renderUsage() {
+    const u = S.usage; const left = LIMIT.storage - u.storage_bytes;
+    const months = u.month_bytes > 0 ? left / u.month_bytes : null;
+    $('#usageBody').innerHTML = `
+      ${usageBar('파일 저장소 (메일 원본·첨부)', u.storage_bytes, LIMIT.storage, `파일 ${u.storage_files}개 · 남은 공간 ${fmtBig(Math.max(0, left))}`)}
+      ${usageBar('데이터베이스 (문서·회신·사용자 정보)', u.db_bytes, LIMIT.db, '글자 정보라 거의 늘지 않습니다.')}
+      <div class="info-section"><p class="info-label">내역</p><dl class="kv">
+        <dt>메일 원본</dt><dd>${u.email_count}통 · ${fmtBig(u.email_bytes)}</dd>
+        <dt>직접 올린 파일</dt><dd>${u.file_count}개 · ${fmtBig(u.file_bytes)}</dd>
+        <dt>이번 달 증가</dt><dd>${fmtBig(u.month_bytes)}${months !== null ? ` · 이 속도면 약 <b>${months < 1 ? '1개월 이내' : `${Math.floor(months)}개월`}</b> 뒤 가득 참` : ''}</dd></dl></div>
+      <div class="info-section"><p class="info-label">용량 큰 문서 상위 5건</p>
+        ${(u.top_docs || []).map((t) => `<div class="log-row"><b>${esc(t.number || '-')}</b><span>${esc(t.title || '')}</span><small>${t.files}개 · ${fmtBig(t.bytes)}</small></div>`).join('') || '<p class="hint">아직 없습니다.</p>'}</div>
+      <div class="notice">무료 요금제 한도: 파일 1GB, DB 500MB, <b>다운로드 전송량 월 5GB</b>. 전송량은 여기서 볼 수 없으니 Supabase 대시보드의 Usage 화면에서 확인하세요. 80%를 넘으면 주황, 95%를 넘으면 빨강으로 표시됩니다.</div>`;
+    $('#usageDialog').showModal();
+  }
 
   /* ---------- 첨부·원본 탭 ---------- */
   let PostalMimeLib = null;
@@ -704,7 +742,7 @@ window.PMIS_VERSION = '2.9';
       });
       if (error) toast(friendlyError(error), true);
     }
-    toast('업로드했습니다.'); refreshDetail(false);
+    toast('업로드했습니다.'); refreshDetail(false); loadUsage();
   }
 
   async function renderLogTab(col, id) {
