@@ -1,5 +1,5 @@
-/* 서리풀 북측 RFI / FCR / 도면배포 PMIS — 프론트엔드 v2.6 (Vanilla JS + Supabase) */
-window.PMIS_VERSION = '2.6';
+/* 서리풀 북측 RFI / FCR / 도면배포 PMIS — 프론트엔드 v2.7 (Vanilla JS + Supabase) */
+window.PMIS_VERSION = '2.7';
 'use strict';
 (() => {
   const CFG = window.PMIS_CONFIG;
@@ -109,6 +109,10 @@ window.PMIS_VERSION = '2.6';
     return { type, disc, date, key: `${type}-${date}${tail}`, number: `서리풀북-${type}${disc ? `-${disc}` : ''}-${date}${tail}`,
       title: s.slice(m.index + m[0].length).replace(/^\s*\([^)]*\)/, '').replace(/^[\s_\-:)]+/, '').trim() };
   }
+  // 날짜(YYYY-MM-DD) 사이 일수
+  const daysBetween = (a, b) => (a && b ? Math.round((new Date(`${b}T00:00:00+09:00`) - new Date(`${a}T00:00:00+09:00`)) / 86400000) : null);
+  const replyDays = (d) => daysBetween(d.sent_at, d.replied_at);                       // 회신 소요일
+  const elapsedDays = (d) => (d.replied_at ? null : daysBetween(d.sent_at, kstDate())); // 미회신 경과일
   const fmtSize = (b) => (b == null ? '' : b > 1048576 ? `${(b / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.round(b / 1024))}KB`);
 
   async function loadGroups() {
@@ -350,6 +354,7 @@ window.PMIS_VERSION = '2.6';
       : {
         updated: (a, b) => new Date(b.updated_at) - new Date(a.updated_at),
         due: (a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999'),
+        days: (a, b) => (replyDays(b) ?? elapsedDays(b) ?? -1) - (replyDays(a) ?? elapsedDays(a) ?? -1),
         number: (a, b) => String(b.doc_number || '').localeCompare(String(a.doc_number || '')),
       };
     return list.sort(by[S.sort] || by.updated);
@@ -388,7 +393,7 @@ window.PMIS_VERSION = '2.6';
       setKpi('kRecent', rate, '%', list[0] ? `최근 배포 ${list[0].dist_number} · ${fmt(list[0].distributed_at, false)}` : '-');
       return;
     }
-    ['등록 문서', '회신 대기 · 진행중', `회신기한 경과 / ${SOON_DAYS}일 내`, '최근 7일 회신 · 이력'].forEach((l, i) => { labels[i].textContent = l; });
+    ['등록 문서', '회신 대기 · 진행중', `회신기한 경과 / ${SOON_DAYS}일 내`, '평균 회신 소요'].forEach((l, i) => { labels[i].textContent = l; });
     $('#kDue').classList.add('warn');
     const list = baseDocs(); const ids = new Set(list.map((d) => d.id));
     const waiting = list.filter((d) => WAITING.includes(d.status));
@@ -400,7 +405,12 @@ window.PMIS_VERSION = '2.6';
     setKpi('kOpen', open.length, '건', `관계사 회신 대기 ${waiting.length}건`);
     $('#kDue').innerHTML = `${over.length}<small>/ ${soon.length}건</small>`;
     $('#kDueFoot').textContent = over.length ? `가장 오래된 지연: ${[...over].sort((a, b) => a.due_date.localeCompare(b.due_date))[0].doc_number}` : '지연 건 없음';
-    setKpi('kRecent', recent.length, '건', list[0] ? `최근 갱신 ${list[0].doc_number} · ${fmt(list[0].updated_at)}` : '-');
+    const done = list.filter((d) => replyDays(d) !== null);
+    const avg = done.length ? done.reduce((n, d) => n + replyDays(d), 0) / done.length : null;
+    const longest = [...done].sort((a, b) => replyDays(b) - replyDays(a))[0];
+    const late = done.filter((d) => d.due_date && d.replied_at > d.due_date).length;
+    setKpi('kRecent', avg === null ? '-' : avg.toFixed(1), '일',
+      done.length ? `회신 ${done.length}건 · 기한초과 ${late}건 · 최장 ${replyDays(longest)}일 (${longest.doc_number})` : '회신 완료 건 없음');
   }
 
   function renderTabs() {
@@ -421,6 +431,7 @@ window.PMIS_VERSION = '2.6';
     $('#fMineWrap').hidden = isDwgView();
     $('#fOverdueText').textContent = isDwgView() ? '수령 대기만' : '기한 경과만';
     $('#fSort').options[1].textContent = isDwgView() ? '배포일순' : '회신기한 임박순';
+    $('#fSort').querySelector('[value=days]').hidden = isDwgView();
     $('#discNav').innerHTML = discs.map((d) => {
       const n = list.filter((x) => x.discipline === d).length;
       return `<button class="topic-link ${S.disc === d ? 'active' : ''}" data-disc="${esc(d)}"><span>${esc(d)}</span><span>${n || ''}</span></button>`;
@@ -457,8 +468,13 @@ window.PMIS_VERSION = '2.6';
 
     const replyCount = {};
     S.replies.forEach((r) => { replyCount[r.document_id] = (replyCount[r.document_id] || 0) + 1; });
-    $('#tableWrap').innerHTML = `<table class="records-table"><thead><tr><th>문서</th><th>상태 · 공종</th><th>회신기한</th><th>상세</th></tr></thead><tbody>
+    $('#tableWrap').innerHTML = `<table class="records-table"><thead><tr><th>문서</th><th>상태 · 공종</th><th>발송일 → 회신기한</th><th>최종 회신 · 소요</th><th>상세</th></tr></thead><tbody>
       ${slice.map((d) => {
+        const rd = replyDays(d); const el = elapsedDays(d);
+        const lateReply = d.replied_at && d.due_date && d.replied_at > d.due_date;
+        const replyCell = d.replied_at
+          ? `<strong class="${lateReply ? 'over' : 'ok'}">${esc(d.replied_at)}</strong><small>소요 <b>${rd ?? '-'}일</b>${lateReply ? ` · 기한초과 ${daysBetween(d.due_date, d.replied_at)}일` : ' · 기한 내'}</small>`
+          : `<strong class="muted">미회신</strong><small>${el !== null ? `발송 후 ${el}일 경과` : '-'}</small>`;
         const n = dday(d.due_date); const waiting = WAITING.includes(d.status);
         const cls = waiting && n !== null ? (n < 0 ? 'over' : n <= SOON_DAYS ? 'soon' : '') : '';
         const ddText = n === null ? '' : waiting ? (n < 0 ? `D+${-n} 경과` : n === 0 ? 'D-Day' : `D-${n}`) : '';
@@ -471,7 +487,8 @@ window.PMIS_VERSION = '2.6';
               <span class="tag gray">${d.source_channel === 'EMAIL' ? '메일 자동등록' : '웹 등록'}</span>
               ${replyCount[d.id] ? `<span class="tag teal">이력 ${replyCount[d.id]}</span>` : ''}</div></td>
           <td class="topic-cell">${statusBadge(d.status)}<small>${esc(d.discipline || '공종 미지정')}</small></td>
-          <td class="round-cell"><strong class="${cls}">${d.due_date ? esc(d.due_date) : '-'}</strong><small>${ddText || `갱신 ${fmt(d.updated_at, false)}`}</small></td>
+          <td class="round-cell"><strong class="${cls}">${d.due_date ? esc(d.due_date) : '-'}</strong><small>발송 ${esc(d.sent_at || '-')}${ddText ? ` · ${ddText}` : ''}</small></td>
+          <td class="round-cell">${replyCell}</td>
           <td class="page-cell"><span class="open-page">열기<span class="ico" data-icon="open"></span></span></td></tr>`;
       }).join('')}</tbody></table>`;
     paintIcons($('#tableWrap'));
@@ -528,6 +545,14 @@ window.PMIS_VERSION = '2.6';
   }
 
   $$('.nav-item').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
+  // 좌상단 로고 → 전체 현황 (권한 없으면 첫 메뉴)
+  $('.sidebar .brand').addEventListener('click', (e) => {
+    e.preventDefault();
+    const allBtn = $('.nav-item[data-view=all]');
+    const first = allBtn && !allBtn.hidden ? allBtn : $$('.nav-item[data-menu]').find((b) => !b.hidden);
+    if (first) { setView(first.dataset.view); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+    if ($('#detailDialog').open) $('#detailDialog').close();
+  });
   $('#statusTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) { S.tab = b.dataset.tab; S.page = 1; render(); } });
   $('#discNav').addEventListener('click', (e) => { const b = e.target.closest('[data-disc]'); if (b) { S.disc = S.disc === b.dataset.disc ? '' : b.dataset.disc; S.page = 1; render(); } });
   $('#clearDisc').addEventListener('click', () => { S.disc = ''; render(); });
@@ -737,6 +762,8 @@ window.PMIS_VERSION = '2.6';
         <dt>처리단계</dt><dd>${statusBadge(doc.status)}</dd>
         <dt>공종</dt><dd>${esc(doc.discipline || '-')}</dd>
         <dt>작업구간</dt><dd>${esc((doc.zones || []).join(', ') || '-')}</dd>
+        <dt>발송일</dt><dd>${esc(doc.sent_at || '-')}</dd>
+        <dt>최종 회신일</dt><dd>${doc.replied_at ? `${esc(doc.replied_at)} <span class="tag ${doc.due_date && doc.replied_at > doc.due_date ? 'red' : 'green'}">소요 ${replyDays(doc)}일</span>` : `<span class="hint">미회신${elapsedDays(doc) !== null ? ` · 발송 후 ${elapsedDays(doc)}일 경과` : ''}</span>`}</dd>
         <dt>회신기한</dt><dd>${esc(doc.due_date || '-')}${n !== null && WAITING.includes(doc.status) ? ` <span class="tag ${n < 0 ? 'red' : n <= SOON_DAYS ? 'orange' : ''}">${n < 0 ? `D+${-n}` : `D-${n}`}</span>` : ''}</dd>
         <dt>관련도면</dt><dd>${esc(doc.drawing_refs || '-')}</dd>
         <dt>등록경로</dt><dd>${doc.source_channel === 'EMAIL' ? '이메일 자동등록' : '웹 직접등록'}</dd>
@@ -893,13 +920,25 @@ window.PMIS_VERSION = '2.6';
       <label class="full">제목<input name="title" class="text-input" required value="${esc(doc?.title || '')}" placeholder="예: C1구간 지하층 코어 벽체 개구부 변경 요청"></label>
       <label>공종<input name="discipline" class="text-input" list="discList" value="${esc(doc?.discipline || '')}"><datalist id="discList">${discOptions()}</datalist></label>
       <label>작업구간 (쉼표 구분)<input name="zones" class="text-input" value="${esc((doc?.zones || []).join(', '))}" placeholder="C1, C2"></label>
-      <label>회신기한 (기본: 오늘+${DUE_DAYS}일)<input name="due_date" type="date" class="text-input" value="${esc(doc?.due_date || kstDate(DUE_DAYS))}"></label>
+      <label>발송일<input name="sent_at" type="date" class="text-input" value="${esc(doc?.sent_at || kstDate())}"></label>
+      <label>회신기한 (기본: 발송일+${DUE_DAYS}일)<input name="due_date" type="date" class="text-input" value="${esc(doc?.due_date || kstDate(DUE_DAYS))}"></label>
+      <label>최종 회신일 <span class="hint">과거 자료 입력용 · 메일 회신 시 자동 갱신</span><input name="replied_at" type="date" class="text-input" value="${esc(doc?.replied_at || '')}"></label>
+      <div class="hint" id="daysHint" style="align-self:end;padding-bottom:10px"></div>
       <label>관련도면<input name="drawing_refs" class="text-input" value="${esc(doc?.drawing_refs || '')}" placeholder="S-102, S-105"></label>
       <label class="full">사내 SharePoint 경로<input name="sharepoint_ref" class="text-input" value="${esc(doc?.sharepoint_ref || '')}" placeholder="BIM주간회의자료/FCR_008"></label>
       <label class="full">내용요약<textarea name="content" required>${esc(doc?.content || '')}</textarea></label>
       ${recipientPicker(doc)}
       <p class="hint full">웹 등록은 사내 결재 완료 건만 진행하세요. 일반적으로는 결재 후 메일 발송(참조: ${esc(CFG.INBOUND_ADDRESS)})으로 자동 등록됩니다.</p></div>`;
     const typeSel = $('#formBody [name=doc_type]'); const numIn = $('#formBody [name=doc_number]');
+    const sentIn = $('#formBody [name=sent_at]'); const dueIn = $('#formBody [name=due_date]'); const repIn = $('#formBody [name=replied_at]');
+    const addDays = (d, n) => new Date(new Date(`${d}T00:00:00+09:00`).getTime() + n * 86400000 + 9 * 3600e3).toISOString().slice(0, 10);
+    let prevSent = sentIn.value;
+    const showDays = () => { const n = daysBetween(sentIn.value, repIn.value); $('#daysHint').textContent = n === null ? '' : `회신 소요 ${n}일${dueIn.value && repIn.value > dueIn.value ? ' (기한초과)' : ''}`; };
+    sentIn.addEventListener('change', () => {
+      if (!dueIn.value || dueIn.value === addDays(prevSent, DUE_DAYS)) dueIn.value = addDays(sentIn.value, DUE_DAYS);   // 기본 기한이면 함께 이동
+      prevSent = sentIn.value; showDays();
+    });
+    [dueIn, repIn].forEach((x) => x.addEventListener('change', showDays)); showDays();
     const showKey = () => { const r = parseDocRef(numIn.value); $('#keyHint').textContent = r ? `→ ${r.key}${r.type !== typeSel.value ? ' (구분 불일치)' : ''}` : '→ 인식 불가'; };
     numIn.addEventListener('input', showKey); showKey();
     typeSel.addEventListener('change', () => { if (!doc) numIn.value = numIn.value.replace(/(RFI|FCR)/i, typeSel.value); showKey(); });
@@ -958,15 +997,21 @@ window.PMIS_VERSION = '2.6';
     const row = {
       doc_number: fv('doc_number'), title: fv('title'), discipline: fv('discipline') || null,
       zones: splitList(fv('zones')), due_date: fv('due_date') || null, drawing_refs: fv('drawing_refs') || null,
+      sent_at: fv('sent_at') || null, replied_at: fv('replied_at') || null,
       sharepoint_ref: fv('sharepoint_ref') || null, content: fv('content'),
       assigned_users: [...new Set([doc ? doc.created_by : S.me.id, ...$$('input[name=usr]:checked', f).map((i) => i.value)].filter(Boolean))],
       assigned_groups: [...groups],
     };
-    const ref = parseDocRef(row.doc_number);
-    if (!ref) throw new Error('문서번호를 인식할 수 없습니다. 예: 서리풀북-RFI-건축-260625-01');
-    if (ref.type !== type) throw new Error(`문서번호의 구분(${ref.type})과 문서구분(${type})이 다릅니다.`);
-    row.doc_key = ref.key;
-    if (!row.discipline && ref.disc) row.discipline = ref.disc;
+    if (row.replied_at && row.sent_at && row.replied_at < row.sent_at) throw new Error('최종 회신일이 발송일보다 빠릅니다.');
+    if (doc && row.doc_number === doc.doc_number) {
+      delete row.doc_key;                       // 번호를 안 바꿨으면 기존 기준 유지 (예전 형식 번호 포함)
+    } else {
+      const ref = parseDocRef(row.doc_number);
+      if (!ref) throw new Error('문서번호를 인식할 수 없습니다. 예: 서리풀북-RFI-건축-260625-01');
+      if (ref.type !== type) throw new Error(`문서번호의 구분(${ref.type})과 문서구분(${type})이 다릅니다.`);
+      row.doc_key = ref.key;
+      if (!row.discipline && ref.disc) row.discipline = ref.disc;
+    }
     let saved;
     if (doc) {
       const { data, error } = await db.from('documents').update(row).eq('id', doc.id).select().single();

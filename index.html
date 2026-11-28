@@ -8,7 +8,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%232563eb'/%3E%3Cpath d='M8 29V14l9-4v19M19 29V7l10 4v18' fill='white'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="css/style.css?v=2.6">
+<link rel="stylesheet" href="css/style.css?v=2.7">
 </head>
 <body>
 
@@ -43,7 +43,7 @@
 <!-- ============ 앱 ============ -->
 <div id="app" hidden>
 <aside class="sidebar">
-  <a class="brand" href="#"><span class="brand-mark" data-icon="building"></span>
+  <a class="brand" href="#" title="전체 현황으로"><span class="brand-mark" data-icon="building"></span>
     <span><b>서리풀 PMIS</b><small>NORTH SITE · RFI · FCR</small></span></a>
   <div class="workspace-label">서리풀 북측 부지</div>
   <nav aria-label="메인 메뉴">
@@ -103,6 +103,7 @@
             <select id="fSort">
               <option value="updated">최근 갱신순</option>
               <option value="due">회신기한 임박순</option>
+              <option value="days">회신 소요 긴 순</option>
               <option value="number">문서번호순</option>
             </select>
             <label class="check-label" id="fMineWrap"><input type="checkbox" id="fMine"><span>내 지정 건만</span></label>
@@ -222,7 +223,7 @@
 <div class="toast" id="toast" role="status"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="js/config.js?v=2.6"></script>
-<script src="js/app.js?v=2.6"></script>
+<script src="js/config.js?v=2.7"></script>
+<script src="js/app.js?v=2.7"></script>
 </body>
 </html>

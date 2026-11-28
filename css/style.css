@@ -83,7 +83,7 @@ select{appearance:auto;cursor:pointer}
 
 .records-table{width:100%;border-collapse:collapse;table-layout:fixed}
 .records-table th{font-size:12px;font-weight:500;color:#8b99ad;background:#f8fafd;border-top:1px solid #edf1f7;border-bottom:1px solid #edf1f7;padding:10px 14px;text-align:left}
-.records-table th:first-child{padding-left:24px;width:50%}.records-table th:nth-child(2){width:19%}.records-table th:nth-child(3){width:17%}.records-table th:last-child{width:14%;text-align:right;padding-right:24px}
+.records-table th:first-child{padding-left:24px;width:44%}.records-table th:nth-child(2){width:12%}.records-table th:nth-child(3){width:16%}.records-table th:nth-child(4){width:18%}.records-table th:last-child{width:10%;text-align:right;padding-right:24px}
 .records-table td{padding:16px 14px;border-bottom:1px solid #edf1f7;vertical-align:middle}.records-table td:first-child{padding-left:24px}
 .record-row{cursor:pointer;transition:background .15s}.record-row:hover{background:#f8fbff}.record-row:last-child td{border-bottom:0}
 .record-no{font-size:13px;font-weight:700;color:#4075cd;margin-right:7px}
@@ -270,3 +270,9 @@ dialog::backdrop{background:#1e34565c;backdrop-filter:blur(4px)}
 
 .status-cell{white-space:nowrap}.status-cell .btn{margin-left:4px}
 .user-grid{min-width:1320px}
+
+/* ---------- v2.7: 회신 소요 ---------- */
+.round-cell strong.ok{color:#3f8758}.round-cell strong.muted{color:#9aa5b5;font-weight:500}
+.round-cell small b{color:#334761}
+.sidebar .brand{cursor:pointer}.sidebar .brand:hover b{color:var(--blue)}
+@media(max-width:700px){.records-table td:nth-child(4){display:inline-block;width:auto;margin:8px 12px 0 0;padding:0!important}}
