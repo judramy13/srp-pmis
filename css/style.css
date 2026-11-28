@@ -415,3 +415,17 @@ dialog::backdrop{background:#1e34565c;backdrop-filter:blur(4px)}
 .pick-row .pick-name small{display:block;font-weight:400;color:#8a97ab;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pick-row.cur{background:#f2f7ff;border-radius:8px;padding:9px 10px;border-top:0;justify-content:space-between}
 .pick-row.up{justify-content:space-between;color:#6a7d9a}
+
+/* ---------- v3.9 사용법 ---------- */
+.help .help-sec{border:1px solid #e1e8f3;border-radius:12px;margin-bottom:12px;background:#fff}
+.help .help-sec summary{cursor:pointer;padding:16px 20px;font-size:17px;font-weight:700;color:#182b4b;list-style:none}
+.help .help-sec summary::-webkit-details-marker{display:none}
+.help .help-sec summary::before{content:'＋';display:inline-block;width:22px;color:#2f63c4}
+.help .help-sec[open] summary::before{content:'－'}
+.help .help-body{padding:0 22px 18px;font-size:15px;line-height:1.85;color:#334761}
+.help .help-body h4{margin:16px 0 6px;font-size:15px;color:#182b4b}
+.help .help-body ol,.help .help-body ul{margin:0;padding-left:22px}
+.help .help-body li{margin:4px 0}
+.help .help-body code{background:#f2f5fa;border:1px solid #e1e8f3;border-radius:5px;padding:1px 6px;font-size:13px}
+.help .help-who{display:inline-block;margin-right:6px;padding:1px 8px;border-radius:9px;background:#eaf1ff;color:#2f63c4;font-size:12px;font-weight:700;vertical-align:1px}
+.help .help-body .btn{margin-left:6px;vertical-align:1px}

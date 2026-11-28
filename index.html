@@ -8,7 +8,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%232563eb'/%3E%3Cpath d='M8 29V14l9-4v19M19 29V7l10 4v18' fill='white'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="css/style.css?v=3.8">
+<link rel="stylesheet" href="css/style.css?v=3.9">
 </head>
 <body>
 
@@ -54,6 +54,7 @@
     <button class="nav-item" data-view="users" data-admin hidden><span class="ico" data-icon="users"></span>사용자 관리</button>
     <button class="nav-item" data-view="groups" data-admin hidden><span class="ico" data-icon="shield"></span>그룹·권한 관리</button>
     <button class="nav-item" data-view="settings"><span class="ico" data-icon="bell"></span>알림 설정</button>
+    <button class="nav-item" data-view="help"><span class="ico" data-icon="book"></span>사용법</button>
   </nav>
   <div class="sidebar-section">
     <div class="section-label">공종 바로가기 <button id="clearDisc" type="button">전체</button></div>
@@ -158,18 +159,18 @@
           <label>휴대전화 (연락처)<input id="sPhone" class="text-input" placeholder="010-0000-0000"></label>
           <div><button class="btn primary" type="submit">저장</button></div>
         </form>
-        <details class="rules"><summary>메일 자동 등록 규칙</summary><ol>
-          <li>메일 제목에 문서번호를 넣고 <b>inbound@srp-pmis.kr</b> 를 참조(CC)에 추가합니다. 예: <b>서리풀북-RFI-건축-260625-01 제목</b>, <b>260831-01_서리풀북_RFI_건축_제목</b>, <b>서리풀북-FCR-건축-260825 제목</b></li>
-          <li>처음 보는 번호는 <b>관리자 등급</b>이 보낸 메일일 때 새 문서로 등록됩니다. 같은 날짜에 여러 건이면 날짜 뒤에 -01, -02 를 붙입니다.</li>
-          <li>회신(RE)·전달(FW) 메일도 제목의 번호로 같은 문서에 붙고, 메일 원본과 첨부파일 전체가 [첨부·원본] 탭에 보관됩니다.</li>
-          <li>참조가 빠진 메일은 받은 사람이 inbound@srp-pmis.kr 로 전달(FW)하면 됩니다.</li>
-          <li>도면배포는 제목에 <b>[DWG-2026-001]</b> 을 넣고 협력사를 받는사람, inbound 를 참조로 발송합니다. 협력사가 그 메일에 전체회신하면 수령확인으로 기록됩니다.</li>
-          <li>회신기한을 적지 않으면 발송일로부터 7일로 자동 설정됩니다.</li>
-          <li>문서 내용(공종·구간·내용요약·회신기한 등)은 관리자가 웹에서 수정합니다.</li></ol></details>
+        <p class="hint" style="margin-top:14px">메일 제목 규칙·회신 방법 등은 왼쪽 <b>[사용법]</b> 메뉴를 참고하세요.</p>
       </section>
     </div>
 
-    <footer class="main-footer"><span>서리풀 북측 부지 RFI · FCR · 도면배포 PMIS · srp-pmis.kr</span><span>사내 보안정책 준수 — 첨부파일 미저장, 메타데이터·SharePoint 참조만 기록</span></footer>
+    <!-- 사용법 -->
+    <div id="helpView" hidden>
+      <div class="page-heading"><div><div class="eyebrow">GUIDE</div><h1>사용법</h1>
+        <p>내 권한으로 쓸 수 있는 기능만 보입니다. 제목을 누르면 펼쳐집니다.</p></div></div>
+      <section class="content-panel pad help" id="helpBody"></section>
+    </div>
+
+    <footer class="main-footer"><span>서리풀 북측 부지 RFI · FCR · 도면배포 PMIS · srp-pmis.kr</span><span>사내 보안정책 준수 — 외부 발송 승인된 메일·첨부만 보관</span></footer>
   </main>
 </div>
 </div>
@@ -229,7 +230,7 @@
 <div class="toast" id="toast" role="status"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="js/config.js?v=3.8"></script>
-<script src="js/app.js?v=3.8"></script>
+<script src="js/config.js?v=3.9"></script>
+<script src="js/app.js?v=3.9"></script>
 </body>
 </html>

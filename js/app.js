@@ -39,7 +39,7 @@ window.PMIS_VERSION = '3.0';
   const SOON_DAYS = 7;         // '임박' 표시 기준 (회신기한 7일 이내)
   const ACTION_COLOR = { 설계회신: 'teal', 감리회신: 'purple', 협력사배포: 'green', 발주처의견: 'orange', 보완요청: 'red', 원청의견: 'blue' };
   const ROLES = { user: '일반사용자', admin: '관리자', super: '최고관리자' };
-  const VIEW_LABEL = { groups: '그룹·권한 관리', all: '전체 현황', RFI: 'RFI 기술질의', FCR: 'FCR 설계변경', DWG: '도면배포현황', users: '사용자 관리', settings: '알림 설정' };
+  const VIEW_LABEL = { groups: '그룹·권한 관리', all: '전체 현황', RFI: 'RFI 기술질의', FCR: 'FCR 설계변경', DWG: '도면배포현황', users: '사용자 관리', settings: '알림 설정', help: '사용법' };
 
   const ICONS = {
     building: '<svg viewBox="0 0 36 36" fill="none"><path d="M3 31h30" stroke="white" stroke-width="2.2" stroke-linecap="round"/><path d="M6 30V13l11-5v22M18 30V4l12 5v21" fill="#fff"/><path d="M21 12h5M21 17h5M21 22h5M9 17h5M9 22h5" stroke="#2563eb" stroke-width="1.6"/></svg>',
@@ -49,6 +49,7 @@ window.PMIS_VERSION = '3.0';
     layers: 'M12 3 2 8l10 5 10-5-10-5zM2 13l10 5 10-5M2 17.5l10 5 10-5',
     users: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M16 3.5a4 4 0 0 1 0 7.5M18 15c2.5.5 4 2.5 4 6',
     bell: 'M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2zM10 21h4',
+    book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h7M8 11h7',
     lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
     search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3',
     plus: 'M12 5v14M5 12h14',
@@ -102,6 +103,10 @@ window.PMIS_VERSION = '3.0';
     else {
       m = s.match(/(?<!\d)(\d{6})(?:\s*-\s*(\d{1,2}))?\s*[-_ ]\s*서리풀\s*북\s*[-_ ]\s*(RFI|FCR)\s*[-_ ]\s*([^\s\-_()]+)/i);
       if (m) [, date, seq, type, disc] = m;
+    }
+    if (!m) {   // 짧은 형식: RFI-260625-01
+      m = s.match(/(?<![A-Za-z])(RFI|FCR)\s*-\s*(\d{6})(?:\s*-\s*(\d{1,2}))?(?!\d)/i);
+      if (m) [, type, date, seq] = m;
     }
     if (!m) return null;
     type = type.toUpperCase(); seq = seq ? seq.padStart(2, '0') : ''; disc = disc || '';
@@ -370,7 +375,7 @@ window.PMIS_VERSION = '3.0';
   }
 
   function render() {
-    if (['users', 'settings', 'groups'].includes(S.view)) return;
+    if (['users', 'settings', 'groups', 'help'].includes(S.view)) return;
     renderCounts(); renderKpi(); renderTabs(); renderFilters(); renderTable();
   }
 
@@ -541,7 +546,8 @@ window.PMIS_VERSION = '3.0';
     S.view = view; S.tab = 'all'; S.page = 1; S.disc = ''; S.zone = '';
     $$('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
     $('#viewLabel').textContent = VIEW_LABEL[view];
-    $('#listView').hidden = ['users', 'settings', 'groups'].includes(view);
+    $('#listView').hidden = ['users', 'settings', 'groups', 'help'].includes(view);
+    $('#helpView').hidden = view !== 'help';
     $('#groupsView').hidden = view !== 'groups';
     $('#usersView').hidden = view !== 'users';
     $('#settingsView').hidden = view !== 'settings';
@@ -560,6 +566,7 @@ window.PMIS_VERSION = '3.0';
     if (view === 'users') loadUsers();
     if (view === 'groups') loadGroupsView();
     if (view === 'settings') renderSettings();
+    if (view === 'help') renderHelp();
     render();
   }
 
@@ -2100,6 +2107,110 @@ window.PMIS_VERSION = '3.0';
       toast('삭제했습니다.'); loadGroupsView();
     }
   });
+
+  /* ============================== 사용법 (권한별로 보이는 내용이 다름) ============================== */
+  function renderHelp() {
+    const IN = esc(CFG.INBOUND_ADDRESS);
+    const adm = isPosco();
+    const sec = (title, body, open = false) => `<details class="help-sec" ${open ? 'open' : ''}><summary>${title}</summary><div class="help-body">${body}</div></details>`;
+    const who = (t) => `<span class="help-who">${t}</span>`;
+    const parts = [];
+
+    parts.push(sec('처음 시작하기', `<ol>
+      <li>관리자가 사용자를 추가하면 <b>초대 메일</b>이 갑니다. 메일의 링크를 눌러 비밀번호를 정하면 로그인할 수 있습니다.</li>
+      <li>비밀번호를 잊었으면 관리자에게 <b>[재설정 메일]</b>을 요청하세요.</li>
+      <li>새 문서·회신·배포 알림은 <b>noreply@srp-pmis.kr</b> 에서 메일로 옵니다. 받고 싶지 않으면 [알림 설정]에서 끌 수 있습니다.</li>
+      <li>왼쪽 메뉴는 내 권한에 따라 다르게 보입니다. 더 필요한 메뉴가 있으면 관리자에게 요청하세요.</li></ol>`, true));
+
+    const viewDoc = `<ul>
+      <li>목록은 <b>최근 발송순</b>이 기본입니다. 위쪽 탭(회신 대기·종결 등)과 공종·구간·정렬로 걸러 볼 수 있습니다.</li>
+      <li><b>회신기한</b>: 발송일+7일이 기본입니다. 기한이 7일 이내면 "D-3"처럼, 지나면 빨간색으로 표시됩니다.</li>
+      <li>문서를 누르면 왼쪽에 <b>PDF</b>가 크게 보입니다. 위쪽 [진행 이력]을 누르면 주고받은 메일 내용이 순서대로 보입니다.</li>
+      <li>[문서 정보] 탭의 <b>업체별 회신 현황</b>에서 회사마다 언제 회신했는지, 회신까지 며칠 걸렸는지 볼 수 있습니다.</li>
+      <li>[첨부·원본] 탭에서 원본 메일을 열거나 첨부파일(엑셀 등)을 내려받을 수 있습니다.</li></ul>`;
+    const replyHow = `<ol>
+      <li>받은 메일에서 <b>[전체회신]</b>을 눌러 회신합니다. 참조의 <b>${IN}</b> 주소를 지우지 마세요.</li>
+      <li>회신서(엑셀·PDF)는 그대로 첨부하면 PMIS에 자동 보관됩니다.</li>
+      <li>다시 회신(재회신)해도 됩니다. <b>가장 마지막 회신 날짜</b>가 최종 회신일로 기록됩니다.</li>
+      <li>실수로 참조를 빼고 보냈다면, 보낸 메일을 <b>${IN}</b> 로 전달(FW)하면 됩니다.</li></ol>`;
+    const sendHow = (T) => `<ol>
+      <li>메일 제목 아무 곳에 <b>[${T}]</b> 를 넣습니다. 예: <code>[${T}] 지하2층 직원식당 주방 그리스트랩 위치 확정 요청</code>
+        <br>→ 번호가 없으면 <b>서리풀북-${T}-YYMMDD-01</b> 처럼 발송일 기준으로 자동으로 붙습니다.</li>
+      <li>문서번호를 쓰고 싶으면 제목이나 본문 첫머리에 넣으면 됩니다. 예: <code>서리풀북-${T}-건축-261128-01</code>, <code>261015_서리풀북_${T}_건축</code>, 본문의 <code>문서번호: …</code> 줄
+        <br>같은 날 여러 건이면 날짜 뒤에 <b>-01, -02</b> 를 꼭 붙이세요. (안 붙이면 두 번째 메일이 첫 번째의 회신으로 들어갑니다)</li>
+      <li>받는 사람에 관계사, <b>참조에 ${IN}</b> 를 넣습니다.</li>
+      <li>첨부: <b>PDF</b>(상세 화면에 크게 보임) + 회신용 <b>엑셀</b>. 메일이 커도 본문·첨부가 모두 보관됩니다.</li>
+      <li>등록 후 공종·내용 등은 상세 화면 [문서 정보] 탭의 [정보 · 권한 수정]으로 고칠 수 있습니다.</li></ol>`;
+    const adminDoc = (T) => `<ul>
+      <li><b>상태 변경</b>: 상세 화면 오른쪽 위 목록에서 바꿉니다. <b>종결</b>로 바꾸면 메인으로 띄울 <b>최종 PDF</b>를 고르는 창이 열립니다.
+        <br>지금 PDF가 최종본이면 [이 PDF를 최종으로 확정], 아니면 회신 PDF를 [이걸로 지정]하거나 [PDF 새로 올리기]를 누르세요.</li>
+      <li><b>과거 자료 입력</b>: [신규 등록]에서 발송일·최종 회신일을 직접 넣고, [첨부·원본] 탭의 [파일 직접 올리기]로 PDF·엑셀을 올립니다. 업체별 회신일은 [문서 정보] 탭에서 입력합니다.</li>
+      <li><b>이미지</b>: [진행 이력]의 최초 발송 카드에 캡처를 붙여넣기(Ctrl+V)하거나 끌어다 놓으면 첨부됩니다.</li>
+      <li>신규 등록 메일은 <b>관리자 이상</b>이 보낸 경우에만 만들어집니다.${T === 'FCR' ? '' : ''}</li></ul>`;
+
+    if (can('RFI')) {
+      parts.push(sec('RFI 기술질의서', `
+        <h4>${who('모두')} 보는 방법</h4>${viewDoc}
+        ${adm ? '' : `<h4>${who('회신하는 분')} 회신 방법</h4>${replyHow}`}
+        ${adm ? `<h4>${who('관리자')} 발송 방법</h4>${sendHow('RFI')}<h4>${who('관리자')} 관리</h4>${adminDoc('RFI')}
+          <h4>${who('관리자')} 회신 받는 쪽 안내</h4>${replyHow}` : ''}`));
+    }
+    if (can('FCR')) {
+      parts.push(sec('FCR 설계변경요청서', `
+        <p>진행 순서: <b>감리검토중 → 감리승인완료 → 협력사배포완료 → 종결</b></p>
+        <h4>${who('모두')} 보는 방법</h4>${viewDoc}
+        ${!adm && !isPartner() ? `<h4>${who('검토·승인하는 분')} 회신 방법</h4>${replyHow}` : ''}
+        ${isPartner() ? `<h4>${who('협력사')} 확인 방법</h4><ul><li>승인되어 배포된 설계변경 내용을 확인하는 메뉴입니다. PDF와 첨부를 내려받아 현장에 반영하세요.</li>
+          <li>문의가 있으면 받은 FCR 메일에 전체회신(참조 ${IN} 유지)하면 기록됩니다.</li></ul>` : ''}
+        ${adm ? `<h4>${who('관리자')} 발송 방법</h4>${sendHow('FCR')}
+          <h4>${who('관리자')} 협력사 배포</h4><ul><li>감리 승인 후 같은 FCR 메일을 협력사에게 보내면(참조 ${IN} 유지) 진행 이력에 <b>협력사배포</b>로 기록됩니다.</li></ul>
+          <h4>${who('관리자')} 관리</h4>${adminDoc('FCR')}` : ''}`));
+    }
+    if (can('DWG')) {
+      parts.push(sec('도면배포현황', `
+        ${canReceive() && !adm ? `<h4>${who('협력사')} 수령확인 (회사에서 한 분만 하면 됩니다)</h4><ol>
+          <li><b>가장 쉬운 방법</b>: PMIS 알림 메일의 초록색 <b>[수령확인]</b> 버튼 → 열린 화면에서 한 번 더 [수령확인]. 로그인하지 않아도 됩니다.</li>
+          <li>또는 도면 배포 메일에 <b>[전체회신]</b>으로 "수령했습니다"라고 보내도 됩니다. (참조 ${IN} 유지)</li>
+          <li>또는 PMIS에서 배포건을 열고 [수령확인]을 누릅니다.</li>
+          <li>같은 회사 누가 하든 <b>회사 전체가 수령</b>한 것으로 기록됩니다.</li></ol>` : ''}
+        <h4>${who('모두')} 보는 방법</h4><ul>
+          <li>[배포 목록]: 배포건이 최근 배포순으로 보입니다. "수령 2/3"에 마우스를 올리면 어느 회사가 받았는지 보입니다.</li>
+          <li>[도면별 이력]: 도면마다 언제 몇 번 배포됐는지 표로 보입니다. ●색: 초록=모두 수령, 주황=일부 수령, 파랑=수령 전.</li>
+          <li>[엑셀로 내려받기]로 도면별 이력·배포 목록을 엑셀로 받을 수 있습니다.</li>
+          <li>도면 파일은 배포 메일의 대용량첨부로 받습니다. 대용량첨부 링크는 기간이 지나면 만료되니 미리 내려받아 두세요.</li></ul>
+        ${adm ? `<h4>${who('관리자')} 배포 방법</h4><ol>
+          <li>메일 제목 아무 곳에 <b>[DWG]</b> 를 넣습니다. 예: <code>[DWG] 지하층 구조도면 개정 배포</code> → 배포번호 <b>DWG-YYMMDD-01</b> 자동</li>
+          <li>받는 사람에 협력사, <b>참조에 ${IN}</b> 를 넣습니다.</li>
+          <li><b>"도면배포이력" 엑셀</b>(이번에 보내는 도면만 적은 것)을 <b>일반첨부</b>, 도면 파일은 대용량첨부로 보냅니다.
+            <button class="btn sm" id="helpTplBtn" type="button">도면배포이력 양식 내려받기</button></li>
+          <li>관리자가 PMIS에 접속하면 엑셀을 읽어 도면목록이 <b>자동 정리</b>됩니다. 엑셀이 없거나 못 읽으면 [도면목록 확인 필요] 탭에 모이니, 열어서 엑셀을 고르거나 직접 입력하세요.</li>
+          <li><b>추가 배포</b>: 같은 메일을 다른 협력사에게 전달(FW, 참조 ${IN} 유지)하면 그 회사가 수령 대상에 추가됩니다.</li>
+          <li>메일로 못 보낸 건은 [배포 등록]으로 직접 등록할 수 있습니다.</li></ol>` : ''}`));
+    }
+    if (adm) {
+      parts.push(sec('관리자 메뉴', `<ul>
+        <li><b>사용자 관리</b>: 맨 아래 줄에 입력하고 [추가]를 누르면 초대 메일이 갑니다. 칸을 고치면 바로 저장됩니다.
+          <br>협력사는 <b>회사명을 정확히 같게</b> 적어야 회사 단위 수령확인이 맞게 됩니다.</li>
+        <li><b>그룹·권한 관리</b>: 그룹마다 기본으로 보이는 메뉴(RFI·FCR·도면배포)와 수령확인 권한을 정합니다.</li>
+        <li><b>관리자 지정</b>은 최고관리자만, <b>사용자 삭제</b>는 관리자 이상이 할 수 있습니다.</li>
+        <li>메일로 등록되지 않았다면: 보낸 사람이 등록 사용자인지, 참조에 ${IN} 가 있었는지, 제목에 [RFI]/[FCR]/[DWG] 또는 문서번호가 있었는지 확인하세요.</li>
+        ${isSuper() ? '<li><b>저장공간</b>: 왼쪽 아래 막대를 누르면 사용량(무료 1GB 중)과 큰 문서 순위를 볼 수 있습니다.</li>' : ''}</ul>`));
+    }
+    $('#helpBody').innerHTML = parts.join('');
+    $('#helpTplBtn')?.addEventListener('click', () => downloadDwgTemplate().catch((e) => toast(friendlyError(e), true)));
+  }
+
+  async function downloadDwgTemplate() {
+    const X = await loadXLSX();
+    const ws = X.utils.aoa_to_sheet([['도면배포이력'],
+      ['작성법: 이번에 보내는 도면만 4행 아래에 한 줄씩 적으세요. 배포일은 메일 발송일로 자동 기록됩니다. 도면번호는 꼭 적어주세요.'],
+      ['"예시" 행은 PMIS가 읽지 않습니다. 제목행(4행)의 글자는 바꾸지 마세요.'],
+      ['No', '공종', '도면번호', '도면명', '비고'], ['예시', '구조', 'S21-006', '1층 구조평면도', '슬래브 개구부 위치 변경'],
+      ...Array.from({ length: 50 }, (_, i) => [i + 1, '', '', '', ''])]);
+    ws['!cols'] = [{ wch: 6 }, { wch: 12 }, { wch: 16 }, { wch: 44 }, { wch: 34 }];
+    const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, '도면배포이력');
+    X.writeFile(wb, '도면배포이력_양식.xlsx');
+  }
 
   /* ============================== 알림 설정 ============================== */
   function renderSettings() {
