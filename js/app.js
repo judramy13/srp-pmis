@@ -1,4 +1,5 @@
-/* 서리풀 북측 RFI / FCR / 도면배포 PMIS — 프론트엔드 v2 (Vanilla JS + Supabase) */
+/* 서리풀 북측 RFI / FCR / 도면배포 PMIS — 프론트엔드 v2.1 (Vanilla JS + Supabase) */
+window.PMIS_VERSION = '2.1';
 'use strict';
 (() => {
   const CFG = window.PMIS_CONFIG;
@@ -19,7 +20,7 @@
   const FLOW = { RFI: ['Issued', 'Answered', 'Closed'], FCR: ['CM_Review', 'CM_Approved', 'Distributed', 'Closed'] };
   const WAITING = ['Issued', 'CM_Review'];
   const DUE_DAYS = 7;          // 회신기한 기본값 (발송일 + 7일)
-  const SOON_DAYS = 3;         // '임박' 표시 기준
+  const SOON_DAYS = 7;         // '임박' 표시 기준 (회신기한 7일 이내)
   const ACTIONS = {
     posco: ['원청의견', '협력사배포', '보완요청'], cm: ['감리회신', '보완요청'],
     design: ['설계회신', '보완요청'], client: ['발주처의견'], partner: ['보완요청'],
@@ -312,7 +313,7 @@
       setKpi('kRecent', rate, '%', list[0] ? `최근 배포 ${list[0].dist_number} · ${fmt(list[0].distributed_at, false)}` : '-');
       return;
     }
-    ['등록 문서', '회신 대기 · 진행중', '회신기한 경과 / 3일 내', '최근 7일 회신 · 이력'].forEach((l, i) => { labels[i].textContent = l; });
+    ['등록 문서', '회신 대기 · 진행중', `회신기한 경과 / ${SOON_DAYS}일 내`, '최근 7일 회신 · 이력'].forEach((l, i) => { labels[i].textContent = l; });
     $('#kDue').classList.add('warn');
     const list = baseDocs(); const ids = new Set(list.map((d) => d.id));
     const waiting = list.filter((d) => WAITING.includes(d.status));
