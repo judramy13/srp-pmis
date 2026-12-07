@@ -75,6 +75,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .chip,.hbtn{min-height:34px;border-radius:17px;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35);padding:0 12px;font-size:13px;text-decoration:none;display:inline-flex;align-items:center}
 .hbtn{border-radius:9px}
 .chip[aria-pressed=true]{background:var(--lime);color:#00463c;border-color:var(--lime);font-weight:600}
+.zsel{min-height:34px;border-radius:17px;border:1px solid rgba(255,255,255,.35);background:#00463c;color:#fff;padding:0 10px;font-size:13px}
 .sep{width:1px;height:22px;background:rgba(255,255,255,.25);margin:0 4px}
 </style>
 <header class="top">
@@ -84,6 +85,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
     <span role="group" aria-label="부재 분류 필터" style="display:contents">
       <button class="chip" data-f="all" aria-pressed="true">전체</button><button class="chip" data-f="main" aria-pressed="false">본 부재</button><button class="chip" data-f="temp" aria-pressed="false">가설</button>
     </span>
+    <select id="zsel" class="zsel" aria-label="조닝 선택" hidden></select>
     <span class="sep"></span>
     <a class="hbtn" href="/">처음</a><a class="hbtn" href="/pmis/">PMIS</a><button class="hbtn" id="reload" type="button">새로고침</button><button class="hbtn" id="logout" type="button">로그아웃</button>
   </div>
@@ -142,6 +144,13 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .fr{display:grid;grid-template-columns:44px minmax(0,1fr);grid-template-rows:auto auto;gap:4px 10px;align-items:center;padding:9px 0;border:0;border-bottom:1px solid var(--line);background:none;border-radius:0;text-align:left;width:100%;min-height:0}
 .fr b{grid-row:span 2;font-size:16px}
 .fr .n{font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
+/* 층·조닝 표 */
+.mt td:first-child{white-space:nowrap}
+.mt tbody tr{cursor:pointer}.mt tbody tr:hover{background:var(--card)}
+.mt tr.fr2 td{font-weight:700;border-top:1px solid var(--line)}
+.mt tr.zr td:first-child{color:var(--mut);padding-left:12px}
+.mt tr.on{background:light-dark(#e6f5c8,#1d3a2f)}
+.mt td:last-child{text-align:left;min-width:110px}.mt td .bar{height:8px;margin:2px 0 3px}
 /* 물량 */
 .scroll{overflow-x:auto}
 .qt{width:100%;border-collapse:collapse;font-size:13px}
@@ -184,13 +193,13 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:12px;overflow-wrap:an
   <aside class="side">
     <div class="tabs" role="tablist">
       <button role="tab" data-tab="sel" aria-selected="true">선택</button>
-      <button role="tab" data-tab="floor" aria-selected="false">층별</button>
+      <button role="tab" data-tab="floor" aria-selected="false">층·조닝</button>
       <button role="tab" data-tab="qty" aria-selected="false">물량</button>
       <button role="tab" data-tab="log" aria-selected="false">기록</button>
       <button role="tab" data-tab="adm" aria-selected="false">도면·권한</button>
     </div>
     <div class="pane" data-pane="sel"><div class="sheet" id="sheet"><p class="empty">부재를 탭해 선택하세요.</p></div></div>
-    <div class="pane" data-pane="floor" hidden><div class="fl" id="fl"></div><p class="small">층 이름을 누르면 도면이 그 층으로 이동합니다.</p></div>
+    <div class="pane" data-pane="floor" hidden><div class="fl" id="fl"></div></div>
     <div class="pane" data-pane="qty" hidden>
       <div class="scroll"><table class="qt" id="qt"></table></div>
       <div id="gapw" class="drop"></div>
@@ -213,6 +222,7 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:12px;overflow-wrap:an
           <li>보 선은 <b>중심선</b>으로, 지지점(기둥·보)마다 끊기. 끝점은 지지 보 중심선 또는 기둥 중심에(300 mm 이내 허용)</li>
           <li><code>SB-COL</code> 기둥 외곽선, <code>SB-WALL</code> 벽체(코어벽 등) 외곽선: 닫힌 폴리선, 실제 크기. 보 끝이 안에 있거나 면 앞 300 mm 이내에서 멈추면 그 면까지로 길이 계산</li>
           <li><code>SB-FRAME</code> 층마다 닫힌 사각형 + 안에 층 이름 TEXT(예: 3F)</li>
+          <li><code>SB-ZONE</code> 조닝(선택): 층 영역 안에 닫힌 도형 + 그 안에 조닝 이름 TEXT(예: A, B, Z1). 층마다 같은 이름을 쓰면 층을 넘어 같은 조닝으로 묶임. 분해된 선도 가능</li>
           <li><code>SB-BG</code> 그리드 등 배경(표시만)</li>
           <li>고유번호 불필요. 층+부재명+위치가 같으면 재업로드해도 상태 유지</li>
           <li>mm 단위, DXF 2013/2018 ASCII, 블록·Xref·MTEXT 금지, 원점 근처, PURGE 후 저장</li>
@@ -240,6 +250,6 @@ const topObs=new ResizeObserver(fitTop);topObs.observe(top);
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="../pmis/js/config.js?v=3.12"></script>
-<script src="steel.js?v=1.7"></script>
+<script src="steel.js?v=1.9"></script>
 </body>
 </html>

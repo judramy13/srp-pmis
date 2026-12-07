@@ -8,10 +8,10 @@ const RN={admin:'관리자',worker:'작업자',viewer:'열람자'}, TOL=1000, RH
 const BUCKET='steel', DXF_PATH='current.dxf';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let me=null,role=null,filt='all',M=null,state={},log=[],uw={},gap=10,dxfMeta=null,selS=new Set(),boxOn=false,last=null,pend=null,pendFile=null,curFloor='ALL',busy=false;
+let me=null,role=null,filt='all',M=null,state={},log=[],uw={},gap=10,dxfMeta=null,selS=new Set(),boxOn=false,last=null,pend=null,pendFile=null,curFloor='ALL',fF='ALL',zF='ALL',busy=false;
 const fmt=t=>{const d=new Date(t);const p=n=>String(n).padStart(2,'0');return `${d.getMonth()+1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`};
 const t1=kg=>(kg/1000).toFixed(1);
-const EMPTY=()=>({members:[],frames:[],ftx:[],bg:[],solids:[],faces:[],R:{},box:{x0:0,x1:1000,y0:0,y1:1000}});
+const EMPTY=()=>({zones:[],members:[],frames:[],ftx:[],bg:[],solids:[],faces:[],R:{},box:{x0:0,x1:1000,y0:0,y1:1000}});
 let toastT=0;function toast(msg,bad){const el=$('#toast');el.textContent=msg;el.className='toast show'+(bad?' bad':'');clearTimeout(toastT);toastT=setTimeout(()=>el.className='toast',bad?6000:2600)}
 function errMsg(e){const m=e?.message||String(e);if(/row-level security|permission denied|policy/i.test(m))return '권한이 없습니다.';if(/steel_|does not exist|schema cache/i.test(m))return 'DB 설정(steel_setup.sql)이 아직 적용되지 않았습니다.';return m}
 
@@ -130,10 +130,35 @@ function loops(segs){
     if(ok&&P.length>=4)polys.push(P.slice(0,-1));else chain.forEach(j=>rest.push(segs[j]))});
   return{polys,rest};
 }
+/* 선 묶음을 교차점·T자 접점에서 잘라 만든 '칸'들(닫힌 도형)을 찾음. 칸막이 선으로 나눈 조닝·층 영역용 */
+function cells(segs){
+  const E=[];segs.forEach(P=>{for(let i=1;i<P.length;i++)if(Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1])>1)E.push([P[i-1],P[i]])});
+  if(E.length>4000)return[];
+  const cut=E.map(()=>[0,1]),TOL=2;
+  for(let i=0;i<E.length;i++)for(let j=i+1;j<E.length;j++){const[a,b]=E[i],[c,d]=E[j];
+    const r=[b[0]-a[0],b[1]-a[1]],q=[d[0]-c[0],d[1]-c[1]],den=r[0]*q[1]-r[1]*q[0],La=Math.hypot(...r),Lc=Math.hypot(...q);
+    if(Math.abs(den)<1e-9)continue;
+    const t=((c[0]-a[0])*q[1]-(c[1]-a[1])*q[0])/den,u=((c[0]-a[0])*r[1]-(c[1]-a[1])*r[0])/den;
+    if(t>-TOL/La&&t<1+TOL/La&&u>-TOL/Lc&&u<1+TOL/Lc){cut[i].push(Math.min(1,Math.max(0,t)));cut[j].push(Math.min(1,Math.max(0,u)))}}
+  const K=p=>Math.round(p[0]/TOL)+','+Math.round(p[1]/TOL),node=new Map(),edges=new Set(),adj=new Map();
+  const nodeOf=p=>{const k=K(p);if(!node.has(k))node.set(k,p);return k};
+  E.forEach(([a,b],i)=>{const ts=[...new Set(cut[i].map(t=>Math.round(t*1e6)/1e6))].sort((x,y)=>x-y);
+    for(let k=1;k<ts.length;k++){const p=[a[0]+(b[0]-a[0])*ts[k-1],a[1]+(b[1]-a[1])*ts[k-1]],q=[a[0]+(b[0]-a[0])*ts[k],a[1]+(b[1]-a[1])*ts[k]];
+      const u=nodeOf(p),v=nodeOf(q);if(u===v)continue;const id=u<v?u+'#'+v:v+'#'+u;if(edges.has(id))continue;edges.add(id);
+      (adj.get(u)||adj.set(u,[]).get(u)).push(v);(adj.get(v)||adj.set(v,[]).get(v)).push(u)}});
+  const ang=(u,v)=>{const a=node.get(u),b=node.get(v);return Math.atan2(b[1]-a[1],b[0]-a[0])};
+  adj.forEach((l,u)=>l.sort((x,y)=>ang(u,x)-ang(u,y)));
+  const seen=new Set(),out=[];
+  adj.forEach((l,u0)=>l.forEach(v0=>{if(seen.has(u0+'>'+v0))return;const P=[];let u=u0,v=v0;
+    for(let g=0;g<5000;g++){seen.add(u+'>'+v);P.push(node.get(u));const L=adj.get(v),i=L.indexOf(u),w=L[(i-1+L.length)%L.length];u=v;v=w;if(u===u0&&v===v0)break}
+    let A=0;for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];A+=a[0]*b[1]-b[0]*a[1]}
+    if(A/2>1e4&&P.length>=3)out.push(P)}));
+  return out;
+}
 const arcPts=g=>{let a1=g.a1,a2=g.a2;if(a2<a1)a2+=360;const n=Math.max(4,Math.ceil((a2-a1)/10)),P=[];
   for(let i=0;i<=n;i++){const a=(a1+(a2-a1)*i/n)*Math.PI/180;P.push([g.x+g.r*Math.cos(a),g.y+g.r*Math.sin(a)])}return P};
 function build(txt){
-  const ents=flatten(entities(txt)),bg=[],frames=[],ftx=[],mem=[],mk=[],sz=[],cols=[],warn=[],fseg=[],cseg={col:[],wall:[]};
+  const ents=flatten(entities(txt)),bg=[],frames=[],ftx=[],mem=[],mk=[],sz=[],cols=[],warn=[],fseg=[],cseg={col:[],wall:[]},ztx=[],zpol=[],zseg=[];
   for(const e of ents){
     const ly=(gv(e,8)||'').toUpperCase();if(!ly.startsWith('SB-'))continue;
     const t=e.t;let g=null;
@@ -150,14 +175,14 @@ function build(txt){
     else if(ly==='SB-COL'||ly==='SB-WALL'){const k=ly==='SB-WALL'?'wall':'col';
       if(g.k==='l'&&g.cl&&g.P.length>=3)cols.push({P:g.P,k});
       else if(g.k==='l')cseg[k].push(g.P);else if(g.k==='a')cseg[k].push(arcPts(g));else bg.push(g)}
+    else if(ly==='SB-ZONE'){if(g.k==='t')ztx.push(g);else if(g.k==='l'&&g.cl&&g.P.length>=3)zpol.push(g.P);else if(g.k==='l')zseg.push(g.P)}
     else if(ly==='SB-FRAME'){if(g.k==='t')ftx.push(g);else if(g.k==='l'&&g.cl&&g.P.length>=3)frames.push(g);else if(g.k==='l')fseg.push(g.P)}
     else if(ly==='SB-MAIN'||ly==='SB-TEMP'){if(g.k==='l'&&g.P.length>1){const len=polyLen(g.P),m=polyMid(g.P,len),a=g.P[0],b=g.P[g.P.length-1];
       mem.push({P:g.P,len,mx:m[0],my:m[1],ang:Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI,type:ly==='SB-MAIN'?'main':'temp'})}else warn.push(`${ly}에 선이 아닌 객체가 있습니다`)}
     else if(ly==='SB-MARK'||ly==='SB-ID'){if(g.k==='t'&&g.s)mk.push(g)}
     else if(ly==='SB-SIZE'){if(g.k==='t'&&g.s)sz.push(g)}
   }
-  const fl=loops(fseg);fl.polys.forEach(P=>frames.push({P}));
-  if(fl.rest.length)warn.push(`SB-FRAME에 이어서 닫히지 않는 선 ${fl.rest.length}개가 있습니다(층 영역 인식 안 됨).`);
+  if(fseg.length){const fc=cells(fseg);fc.forEach(P=>frames.push({P}));if(!fc.length)warn.push('SB-FRAME 선으로 닫힌 사각형을 만들 수 없습니다(층 영역 인식 안 됨).')}
   /* 닫힌 도형의 평균 두께(2×면적÷둘레)가 1.5 m를 넘으면(건물 외곽선 등) 기둥·벽 덩어리가 아니라 면 선으로만 사용 */
   const thick=P=>{let A=0,L=0;for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];A+=a[0]*b[1]-b[0]*a[1];L+=Math.hypot(b[0]-a[0],b[1]-a[1])}return L?Math.abs(A)/L:0};
   const faces=[];for(const k of['col','wall']){const lp=loops(cseg[k]);lp.polys.forEach(P=>thick(P)<=1500?cols.push({P,k}):faces.push({P:[...P,P[0]],k}));lp.rest.forEach(P=>faces.push({P,k}))}
@@ -173,8 +198,18 @@ function build(txt){
     if(bi>=0&&bd<=0.3*Math.max(f.x1-f.x0,f.y1-f.y0)){f.name=fname(ftx[bi].s);usedT.add(bi)}else noName++}
   if(!F.length&&ftx.length)warn.push('SB-FRAME 레이어에 닫힌 폴리선(사각형)이 없습니다. 층 영역은 RECTANG 등 닫힌 폴리선으로 그려야 합니다.');
   const Fn=F.filter(f=>f.name).sort((a,b)=>flOrd(a.name)-flOrd(b.name));
+  /* 조닝: SB-ZONE 닫힌 도형(분해된 선도 이어서 복원) + 안에 조닝 이름 TEXT. 층은 도형 중심이 들어있는 층 영역 */
+  const zc=cells([...zseg,...zpol.map(P=>[...P,P[0]])]);if((zseg.length||zpol.length)&&!zc.length)warn.push('SB-ZONE 선으로 닫힌 칸을 만들 수 없습니다(조닝 인식 안 됨).');
+  const zones=zc.map(P=>{const xs=P.map(p=>p[0]),ys=P.map(p=>p[1]),cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2;
+    const t=ztx.find(t=>inPoly(t.x,t.y,P)),f=Fn.find(f=>inF(f,cx,cy));
+    return{P,name:t?t.s.toUpperCase().replace(/\s+/g,''):null,floor:f?f.name:'미지정',x0:Math.min(...xs),x1:Math.max(...xs),y0:Math.min(...ys),y1:Math.max(...ys),tx:t}});
+  /* 도형 안에 이름이 없으면 바깥 가까운 SB-ZONE 글자(도형 큰 변의 30% 이내)를 씀 */
+  {const used=new Set(zones.filter(z=>z.tx).map(z=>z.tx));zones.forEach(z=>{if(z.name)return;let bt=null,bd=Infinity;
+    ztx.forEach(t=>{if(used.has(t))return;const dx=Math.max(z.x0-t.x,0,t.x-z.x1),dy=Math.max(z.y0-t.y,0,t.y-z.y1),dd=Math.hypot(dx,dy);if(dd<bd){bd=dd;bt=t}});
+    if(bt&&bd<=0.3*Math.max(z.x1-z.x0,z.y1-z.y0)){z.name=bt.s.toUpperCase().replace(/\s+/g,'');z.tx=bt;used.add(bt)}})}
+  const zNoName=zones.filter(z=>!z.name).length,Zn=zones.filter(z=>z.name);
   const A=assign(mk,mem),B=assign(sz,mem);
-  const R={dupLine:[],free:[],noTw:[],cross:[],noMark:[],loneMark:[],loneSize:[],noSize:[],fromMark:[],conflict:[],bad:[],out:[],noName,warn:[...new Set(warn)]};
+  const R={zoneOut:[],dupLine:[],free:[],noTw:[],cross:[],noMark:[],loneMark:[],loneSize:[],noSize:[],fromMark:[],conflict:[],bad:[],out:[],noName,warn:[...new Set(warn)]};
   mk.forEach((t,i)=>{if(!A.tU.has(i))R.loneMark.push(`${t.s} (${Math.round(t.x)}, ${Math.round(t.y)})`)});
   sz.forEach((t,i)=>{if(!B.tU.has(i))R.loneSize.push(`${t.s} (${Math.round(t.x)}, ${Math.round(t.y)})`)});
   const members=[];
@@ -184,7 +219,9 @@ function build(txt){
     if(!f)R.out.push(`${mark} (${Math.round(m.mx)}, ${Math.round(m.my)})`);
     const raw=B.mU.has(mi)?sz[B.mU.get(mi)].s:null;let szp=raw?parseSize(raw):null;
     if(raw&&!szp)R.bad.push(`${mark}: ${raw}`);
-    members.push({...m,mark,floor,raw,sz:szp,szFrom:szp?'도면':null,id:`${floor}|${mark}|${Math.round(m.mx/10)*10}|${Math.round(m.my/10)*10}|${Math.round((((m.ang%180)+180)%180))%180}` /* 교차하는 가설 브레이스처럼 중점이 같은 경우 방향으로 구분 */});
+    const zz=Zn.find(z=>z.floor===floor&&inPoly(m.mx,m.my,z.P)),zone=zz?zz.name:(Zn.some(z=>z.floor===floor)?'미지정':'');
+    if(zone==='미지정')R.zoneOut.push(`${floor} ${mark} (${Math.round(m.mx)}, ${Math.round(m.my)})`);
+    members.push({...m,mark,floor,zone,raw,sz:szp,szFrom:szp?'도면':null,id:`${floor}|${mark}|${Math.round(m.mx/10)*10}|${Math.round(m.my/10)*10}|${Math.round((((m.ang%180)+180)%180))%180}` /* 교차하는 가설 브레이스처럼 중점이 같은 경우 방향으로 구분 */});
   });
   // 같은 부재명의 사이즈를 빈 곳에 적용, 불일치 점검
   /* 같은 층·같은 부재명끼리만 사이즈를 비교·공유 (층이 다르면 같은 부재명이라도 사이즈가 다를 수 있음) */
@@ -202,7 +239,8 @@ function build(txt){
   ends(members,cols,faces,R);
   const all=[...members.flatMap(m=>m.P),...Fn.flatMap(f=>[[f.x0,f.y0],[f.x1,f.y1]])];
   const box=all.length?{x0:Math.min(...all.map(p=>p[0])),x1:Math.max(...all.map(p=>p[0])),y0:Math.min(...all.map(p=>p[1])),y1:Math.max(...all.map(p=>p[1]))}:{x0:0,x1:1000,y0:0,y1:1000};
-  return{members,frames:Fn,ftx,bg,solids:cols,faces,R,box};
+  R.zones=Zn.map(z=>`${z.floor} ${z.name}`);R.zNoName=zNoName;
+  return{members,frames:Fn,ftx,bg,solids:cols,faces,zones:Zn,R,box};
 }
 /* 재업로드 시 상태 이어받기: 같은 층·부재명, 중점 100 mm 이내 */
 function carry(N){const map={};N.members.forEach(n=>{if(state[n.id])return;
@@ -210,22 +248,52 @@ function carry(N){const map={};N.members.forEach(n=>{if(state[n.id])return;
 
 /* ---------- 요약 ---------- */
 const sOf=id=>(state[id]&&state[id].s)||0;
-const vis=m=>filt==='all'||m.type===filt;
+const typeOk=m=>filt==='all'||m.type===filt;
+const vis=m=>typeOk(m)&&(fF==='ALL'||m.floor===fF)&&(zF==='ALL'||m.zone===zF);
+const hasZones=()=>M.members.some(m=>m.zone);
+const scopeTxt=()=>[fF!=='ALL'?fF:'',zF!=='ALL'?`${zF} 조닝`:''].filter(Boolean).join(' · ');
 function summary(){
   const L=M.members.filter(vis),n=L.length,c=[0,0,0],w=[0,0,0];L.forEach(m=>{const s=sOf(m.id);c[s]++;w[s]+=wOf(m)});
   const W=w[0]+w[1]+w[2],nw=L.filter(m=>!m.sz).length;
   const pc=v=>n?(v/n*100):0,P=v=>pc(v).toFixed(1)+'%',PW=v=>W?(v/W*100).toFixed(1)+'%':'—';
-  $('#find').textContent=n?`승인 완료 ${P(c[2])} (중량 ${PW(w[2])}) · 남은 ${c[0]}본 ${t1(w[0])} t`:'표시할 부재가 없습니다';
+  $('#find').textContent=(scopeTxt()?scopeTxt()+' · ':'')+(n?`승인 완료 ${P(c[2])} (중량 ${PW(w[2])}) · 남은 ${c[0]}본 ${t1(w[0])} t`:'표시할 부재가 없습니다');
   $('#tbar').innerHTML=`<i style="width:${pc(c[2])}%;background:#4ade95"></i><i style="width:${pc(c[1])}%;background:#ffb627"></i>`;
   const K=[['총 부재',n,`${t1(W)} t`,null],['승인 완료',c[2],`${P(c[2])} · ${t1(w[2])} t`,'#4ade95'],['시공 완료',c[1],`${P(c[1])} · ${t1(w[1])} t`,'#ffb627'],['잔여(미시공)',c[0],`${P(c[0])} · ${t1(w[0])} t`,'#9aa8a3']];
   $('#kpis').innerHTML=K.map(([l,v,p,col])=>`<div class="kpi"><div class="l">${col?`<i class="dot" style="background:${col}"></i>`:''}${l}</div><div class="num">${v}</div><div class="p">${p}</div></div>`).join('');
-  const fl=[...M.frames.map(f=>f.name)];if(L.some(m=>m.floor==='미지정'))fl.push('미지정');
-  $('#fl').innerHTML=fl.map(f=>{const A=L.filter(m=>m.floor===f),k=A.length,a=[0,0,0];let fw=0;A.forEach(m=>{a[sOf(m.id)]++;fw+=wOf(m)});const ww=v=>k?v/k*100:0;
-    return `<button class="fr" data-fl="${esc(f)}"><b>${esc(f)}</b><span class="bar"><i style="width:${ww(a[2])}%;background:${CC[2]}"></i><i style="width:${ww(a[1])}%;background:${CC[1]}"></i></span><span class="n">${a[2]} / ${a[1]} / ${a[0]} · ${k}본 ${t1(fw)} t</span></button>`}).join('')+
-    `<p class="small">승인 / 시공 / 미시공 · 합계${nw?` · 사이즈 미확인 ${nw}본은 중량에서 빠짐`:''}</p>`;
+  matrix(nw);
   $('#log').innerHTML=log.length?log.slice(0,8).map(l=>`<li><span><b>${esc(l.id)}</b> ${l.txt?esc(l.txt):`${esc(ST[l.from]||'여러 상태')} → ${esc(ST[l.to])}`} · ${esc(l.by)}</span><time>${fmt(l.at)}</time></li>`).join(''):'<li class="small">아직 변경 기록이 없습니다.</li>';
   qtable(L);
 }
+/* 층·조닝별 상세표 (본·가설 필터만 적용, 층·조닝 필터와 무관하게 전체를 보여줌) */
+function agg(A){const a=[0,0,0],w=[0,0,0];A.forEach(m=>{const s=sOf(m.id),x=wOf(m);a[s]++;w[s]+=x});return{n:A.length,a,w,W:w[0]+w[1]+w[2]}}
+function matRows(){const L=M.members.filter(typeOk),fl=[...M.frames.map(f=>f.name)];if(L.some(m=>m.floor==='미지정'))fl.push('미지정');
+  const rows=[];fl.forEach(f=>{const A=L.filter(m=>m.floor===f);if(!A.length)return;rows.push({f,z:'',lvl:0,...agg(A)});
+    const zs=[...new Set(A.map(m=>m.zone).filter(Boolean))].sort((x,y)=>(x==='미지정')-(y==='미지정')||x.localeCompare(y,'ko',{numeric:true}));
+    zs.forEach(z=>rows.push({f,z,lvl:1,...agg(A.filter(m=>m.zone===z))}))});
+  return{rows,tot:agg(L)}}
+function matrix(nw){const{rows,tot}=matRows(),pw=(r,k)=>r.W?r.w[k]/r.W*100:0;
+  const tr=r=>{const on=fF===r.f&&(r.z?zF===r.z:zF==='ALL');return `<tr class="${r.lvl?'zr':'fr2'}${on?' on':''}" data-fl="${esc(r.f)}" data-zn="${esc(r.z)}" tabindex="0">
+    <td>${r.lvl?'└ ':''}${esc(r.z||r.f)}</td><td>${r.n}</td><td>${t1(r.W)}</td>
+    <td><span class="bar"><i style="width:${pw(r,2)}%;background:${CC[2]}"></i><i style="width:${pw(r,1)}%;background:${CC[1]}"></i></span><span class="src">승인 ${pw(r,2).toFixed(1)}% · 시공 ${pw(r,1).toFixed(1)}%</span></td></tr>`};
+  $('#fl').innerHTML=`<div class="drop" style="margin:0 0 10px"><button id="csv">CSV 내려받기</button><button id="scopeAll">필터 해제</button></div>
+  <div class="scroll"><table class="qt mt"><thead><tr><th>층 · 조닝</th><th>본</th><th>중량 t</th><th>진행(중량 기준)</th></tr></thead><tbody>${rows.map(tr).join('')}</tbody>
+  <tfoot><tr><td>합계</td><td>${tot.n}</td><td>${t1(tot.W)}</td><td><span class="src">승인 ${pw(tot,2).toFixed(1)}% · 시공 ${pw(tot,1).toFixed(1)}%</span></td></tr></tfoot></table></div>
+  <p class="small">행을 누르면 그 층·조닝만 보이도록 도면과 수치가 바뀝니다. 진행률은 중량 기준(승인 / 시공 완료).${nw?` 사이즈 미확인 ${nw}본은 중량에서 빠짐.`:''}${hasZones()?'':' 조닝은 DXF의 SB-ZONE 레이어로 나눌 수 있습니다.'}</p>`}
+function csv(){const{rows,tot}=matRows(),f=v=>(v/1000).toFixed(2),pct=(r,k)=>r.W?(r.w[k]/r.W*100).toFixed(1):'0.0';
+  const H=['층','조닝','부재수','중량(t)','미시공(본)','미시공(t)','시공완료(본)','시공완료(t)','승인완료(본)','승인완료(t)','승인률(중량%)','시공+승인률(중량%)'];
+  const line=(r,fl,zn)=>[fl,zn,r.n,f(r.W),r.a[0],f(r.w[0]),r.a[1],f(r.w[1]),r.a[2],f(r.w[2]),pct(r,2),(+pct(r,1)+ +pct(r,2)).toFixed(1)];
+  const out=[H,...rows.map(r=>line(r,r.f,r.z||'(층 합계)')),line(tot,'합계','')].map(a=>a.map(v=>{const t=String(v);return /[",\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t}).join(',')).join('\r\n');
+  const d=new Date(),p=n=>String(n).padStart(2,'0'),name=`철골_층조닝현황_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}${filt==='main'?'_본부재':filt==='temp'?'_가설':''}.csv`;
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+out],{type:'text/csv;charset=utf-8'}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+/* 범위(층·조닝) 지정: 필터 + 도면 맞춤 */
+function setScope(f,z){fF=f||'ALL';zF=z||'ALL';curFloor=fF;
+  selS=new Set([...selS].filter(i=>vis(M.members[i])));
+  const Z=M.zones.filter(q=>(zF==='ALL'||q.name===zF)&&(fF==='ALL'||q.floor===fF));
+  const fr=M.frames.find(q=>q.name===fF);
+  const box=zF!=='ALL'&&Z.length?{x0:Math.min(...Z.map(q=>q.x0)),x1:Math.max(...Z.map(q=>q.x1)),y0:Math.min(...Z.map(q=>q.y0)),y1:Math.max(...Z.map(q=>q.y1))}:fr||M.box;
+  fit(box);floorsUI();zonesUI();paint();summary();sheet()}
+function zonesUI(){const el=$('#zsel');if(!el)return;const names=[...new Set(M.members.filter(m=>fF==='ALL'||m.floor===fF).map(m=>m.zone).filter(Boolean))].sort((x,y)=>(x==='미지정')-(y==='미지정')||x.localeCompare(y,'ko',{numeric:true}));
+  el.hidden=!hasZones();el.innerHTML=`<option value="ALL">조닝 전체</option>`+names.map(n=>`<option value="${esc(n)}"${n===zF?' selected':''}>${esc(n)}</option>`).join('');if(!names.includes(zF))el.value='ALL'}
 function qtable(L){
   const g={};L.forEach(m=>{const k=m.sz?m.sz.label:'사이즈 미확인';(g[k]=g[k]||{sz:m.sz,n:0,len:0,w:0}).n++;g[k].len+=netLen(m);g[k].w+=wOf(m)});
   const rows=Object.entries(g).sort((a,b)=>(!a[1].sz)-(!b[1].sz)||b[1].w-a[1].w);let N=0,LL=0,WW=0;
@@ -250,8 +318,9 @@ function draw(){
   const mm=M.members.map((m,i)=>`<path data-i="${i}" d="${d(m.P)}"${m.type==='temp'?' stroke-dasharray="6 4"':''}/>`).join('');
   const lb=M.members.map(m=>txt({x:m.mx,y:m.my,h:260,r:0,s:m.name},'#e4eee9','lbl')).join('');
   const fcs=(M.faces||[]).map(c=>`<path d="${d(c.P)}" fill="none" stroke="${c.k==='wall'?'#5d7690':'#5f716a'}" vector-effect="non-scaling-stroke"/>`).join('');
+  const zn=(M.zones||[]).map(z=>`<path d="${d(z.P)}Z" fill="none" stroke="#9b8cff" stroke-dasharray="10 6" vector-effect="non-scaling-stroke"/>`+(z.tx?txt({...z.tx,s:z.name},'#b9aeff'):'')).join('');
   const sol=(M.solids||[]).map(c=>`<path d="${d(c.P)}Z" fill="${c.k==='wall'?'#2b3a4a':'#33413c'}" stroke="${c.k==='wall'?'#5d7690':'#5f716a'}" vector-effect="non-scaling-stroke"/>`).join('');
-  svg.innerHTML=`<g stroke-width="1">${sol}${fcs}</g><g fill="none" stroke="#2f3d39" stroke-width="1" vector-effect="non-scaling-stroke"><path d="${bgP}" vector-effect="non-scaling-stroke"/>${o}</g>${bgT}<g fill="none" stroke="#3f5a52" stroke-dasharray="8 6">${fr.replace(/<rect /g,'<rect vector-effect="non-scaling-stroke" ')}</g>${frT}<rect id="box" fill="rgba(230,245,200,.12)" stroke="#e6f5c8" vector-effect="non-scaling-stroke" display="none"/><g id="mg" fill="none" stroke-linecap="round">${mm.replace(/<path /g,'<path vector-effect="non-scaling-stroke" ')}</g><g style="paint-order:stroke" stroke="#0e1714" stroke-width="60">${lb}</g>`;
+  svg.innerHTML=`<g stroke-width="1">${sol}${fcs}</g><g stroke-width="1.2">${zn}</g><g fill="none" stroke="#2f3d39" stroke-width="1" vector-effect="non-scaling-stroke"><path d="${bgP}" vector-effect="non-scaling-stroke"/>${o}</g>${bgT}<g fill="none" stroke="#3f5a52" stroke-dasharray="8 6">${fr.replace(/<rect /g,'<rect vector-effect="non-scaling-stroke" ')}</g>${frT}<rect id="box" fill="rgba(230,245,200,.12)" stroke="#e6f5c8" vector-effect="non-scaling-stroke" display="none"/><g id="mg" fill="none" stroke-linecap="round">${mm.replace(/<path /g,'<path vector-effect="non-scaling-stroke" ')}</g><g style="paint-order:stroke" stroke="#0e1714" stroke-width="60">${lb}</g>`;
   paint();
 }
 function paint(){
@@ -263,7 +332,7 @@ function fit(b){const r=svg.getBoundingClientRect(),W=r.width||600,H=r.height||4
   vb.w=W/s;vb.h=H/s;vb.x=(b.x0+b.x1)/2-vb.w/2;vb.y=-(b.y0+b.y1)/2-vb.h/2;setVB()}
 function zoom(f,cx,cy){const r=svg.getBoundingClientRect();if(cx===undefined){cx=r.left+r.width/2;cy=r.top+r.height/2}
   const wx=vb.x+(cx-r.left)/r.width*vb.w,wy=vb.y+(cy-r.top)/r.height*vb.h;vb.w/=f;vb.h/=f;vb.x=wx-(cx-r.left)/r.width*vb.w;vb.y=wy-(cy-r.top)/r.height*vb.h;setVB()}
-function goFloor(name){curFloor=name;const f=M.frames.find(f=>f.name===name);fit(f||M.box);floorsUI()}
+function goFloor(name){setScope(name,name===fF?zF:'ALL')}
 function floorsUI(){$('#floors').innerHTML=[['ALL','전체'],...M.frames.map(f=>[f.name,f.name])].map(([k,l])=>`<button data-go="${esc(k)}" aria-pressed="${k===curFloor}">${esc(l)}</button>`).join('')}
 const pts=new Map();let down=null,pinch=null,boxS=null;
 const toW=(cx,cy)=>{const r=svg.getBoundingClientRect();return[vb.x+(cx-r.left)/r.width*vb.w,vb.y+(cy-r.top)/r.height*vb.h]};
@@ -354,7 +423,7 @@ function report(N,name){const R=N.R,mp=carry(N),ids=new Set(N.members.map(m=>m.i
   N.map=mp;
   const row=(l,a,bad,cnt)=>`<div class="rrow ${bad?(cnt?'bad':'ok'):''}"><span>${l}</span><span class="num">${cnt}</span></div>${cnt&&a?`<details><summary>${l} 목록</summary><ul>${a.slice(0,40).map(x=>`<li>${esc(x)}</li>`).join('')}${a.length>40?`<li>외 ${a.length-40}건</li>`:''}</ul></details>`:''}`;
   $('#rep').innerHTML=`<div class="small">${esc(name)} · 층 프레임 ${N.frames.length}개(${N.frames.map(f=>esc(f.name)).join(', ')||'없음'})</div>`+
-  row('연결된 부재',null,false,N.members.length)+row('겹쳐 그린 중복 선 (1개만 사용)',R.dupLine,true,R.dupLine.length)+row('부재명 없는 선 (제외됨)',R.noMark,true,R.noMark.length)+row('보에 연결 안 된 부재명',R.loneMark,true,R.loneMark.length)+
+  row('연결된 부재',null,false,N.members.length)+row('겹쳐 그린 중복 선 (1개만 사용)',R.dupLine,true,R.dupLine.length)+row('조닝',R.zones,false,R.zones.length)+row('조닝 밖 부재 (조닝 미지정)',R.zoneOut,true,R.zoneOut.length)+row('이름 없는 조닝',null,true,R.zNoName)+row('부재명 없는 선 (제외됨)',R.noMark,true,R.noMark.length)+row('보에 연결 안 된 부재명',R.loneMark,true,R.loneMark.length)+
   row('사이즈 없는 부재',R.noSize,true,R.noSize.length)+row('해석 못한 사이즈',R.bad,true,R.bad.length)+row('같은 층·같은 부재명인데 사이즈가 다름',R.conflict,true,R.conflict.length)+
   row('보에 연결 안 된 사이즈',R.loneSize,true,R.loneSize.length)+row('접합부를 못 찾은 단부 (길이 보정 없음)',R.free,true,R.free.length)+row('지지 보 사이즈가 없어 웹 공제 못한 단부',R.noTw,true,R.noTw.length)+row('서로 관통하는 선 (지지점마다 끊어야 함)',R.cross,true,R.cross.length)+
   row('같은 부재명에서 사이즈를 가져온 부재명',R.fromMark,false,R.fromMark.length)+
@@ -374,7 +443,7 @@ async function applyPend(){if(!pend||busy)return;busy=true;const btn=$('#apply')
     await addLog({label:`도면 반영: ${pendFile.name}`,note:`부재 ${pend.members.length}개`,cnt:pend.members.length});
     M=pend;pend=null;pendFile=null;selS=new Set();last=null;
     $('#rep').innerHTML='<div class="rrow ok">새 도면을 저장했습니다. 이제 모두에게 이 도면이 보입니다.</div>';
-    draw();goFloor('ALL');summary();sheet();upUI();$('#nodxf').hidden=true;
+    draw();setScope('ALL','ALL');summary();sheet();upUI();$('#nodxf').hidden=true;
   }catch(e){toast('반영하지 못했습니다: '+errMsg(e),true);if(btn){btn.disabled=false;btn.textContent='반영 (서버에 저장)'}}
   finally{busy=false}}
 async function saveSetting(key,value){const{error}=await db.from('steel_settings').upsert({key,value});if(error)toast('설정을 저장하지 못했습니다: '+errMsg(error),true)}
@@ -403,7 +472,7 @@ async function loadAll(){
   await Promise.all([loadStatus(),loadLog()]);
   M=EMPTY();
   if(dxfMeta){const{data,error}=await db.storage.from(BUCKET).download(DXF_PATH);if(error)throw error;M=build(decode(await data.arrayBuffer()))}
-  draw();goFloor('ALL');summary();sheet();upUI();rolesUI();
+  draw();setScope('ALL','ALL');summary();sheet();upUI();rolesUI();
   $('#nodxf').hidden=!!dxfMeta;
 }
 let rtT=0;function subscribe(){try{db.channel('steel_status').on('postgres_changes',{event:'*',schema:'public',table:'steel_status'},p=>{
@@ -431,10 +500,11 @@ $('#loginForm').addEventListener('submit',async e=>{e.preventDefault();const b=$
 const logout=async()=>{await db.auth.signOut();location.reload()};
 
 /* ---------- 이벤트 ---------- */
-document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+document.addEventListener('click',e=>{const tr=e.target.closest('tr[data-fl]');if(tr){setScope(tr.dataset.fl,tr.dataset.zn||'ALL');return}
+  const b=e.target.closest('button');if(!b)return;
+  if(b.id==='csv'){csv();return}if(b.id==='scopeAll'){setScope('ALL','ALL');return}
   if(b.dataset.f){filt=b.dataset.f;document.querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed',c===b));selS=new Set([...selS].filter(i=>vis(M.members[i])));paint();summary();sheet()}
   else if(b.dataset.go)goFloor(b.dataset.go);
-  else if(b.dataset.fl){goFloor(b.dataset.fl);$('.cv').scrollIntoView({behavior:'smooth',block:'center'})}
   else if(b.dataset.s!==undefined)setMany(+b.dataset.s);
   else if(b.id==='cls'||b.id==='clr'){selS=new Set();paint();sheet()}
   else if(b.id==='boxb'){boxOn=!boxOn;b.setAttribute('aria-pressed',boxOn)}
@@ -446,6 +516,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   else if(b.id==='logout'||b.id==='glogout')logout();
   else if(b.id==='reload'){loadAll().catch(err=>toast('불러오지 못했습니다: '+errMsg(err),true))}});
 document.addEventListener('change',async e=>{const t=e.target;
+  if(t.id==='zsel'){setScope(fF,t.value);return}
   if(t.id==='file'&&t.files[0])onFile(t.files[0]);
   if(t.id==='gap'&&role==='admin'){const v=parseFloat(t.value);gap=v>=0?v:10;await saveSetting('gap',gap);summary();sheet()}
   if(t.dataset.uw!==undefined&&role==='admin'){const v=parseFloat(t.value);if(v>0)uw[t.dataset.uw]=v;else delete uw[t.dataset.uw];await saveSetting('uw',uw);summary();sheet()}
