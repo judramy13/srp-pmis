@@ -11,7 +11,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 let me=null,role=null,filt='all',M=null,state={},log=[],uw={},gap=10,dxfMeta=null,selS=new Set(),boxOn=false,last=null,pend=null,pendFile=null,curFloor='ALL',busy=false;
 const fmt=t=>{const d=new Date(t);const p=n=>String(n).padStart(2,'0');return `${d.getMonth()+1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`};
 const t1=kg=>(kg/1000).toFixed(1);
-const EMPTY=()=>({members:[],frames:[],ftx:[],bg:[],R:{},box:{x0:0,x1:1000,y0:0,y1:1000}});
+const EMPTY=()=>({members:[],frames:[],ftx:[],bg:[],solids:[],R:{},box:{x0:0,x1:1000,y0:0,y1:1000}});
 let toastT=0;function toast(msg,bad){const el=$('#toast');el.textContent=msg;el.className='toast show'+(bad?' bad':'');clearTimeout(toastT);toastT=setTimeout(()=>el.className='toast',bad?6000:2600)}
 function errMsg(e){const m=e?.message||String(e);if(/row-level security|permission denied|policy/i.test(m))return '권한이 없습니다.';if(/steel_|does not exist|schema cache/i.test(m))return 'DB 설정(steel_setup.sql)이 아직 적용되지 않았습니다.';return m}
 
@@ -73,9 +73,10 @@ const JT=300; /* 단부가 다른 보 중심선에서 이 거리(mm) 안이면 �
 function ends(members,cols,R){
   members.forEach(m=>{const P=m.P,n=P.length;
     m.ends=[[P[0],P[1]],[P[n-1],P[n-2]]].map(([E,Q])=>{const L=Math.hypot(E[0]-Q[0],E[1]-Q[1])||1,u=[(E[0]-Q[0])/L,(E[1]-Q[1])/L];
-      const col=cols.find(C=>inPoly(E[0],E[1],C));
-      if(col){let t=Infinity;for(let i=0;i<col.length;i++){const r=rayT(E,[-u[0],-u[1]],col[i],col[(i+1)%col.length]);if(r&&r.t>0&&r.s>=0&&r.s<=1)t=Math.min(t,r.t)}
-        return{k:'col',t:isFinite(t)?t:0}}
+      /* 끝점이 기둥·벽 안에 있으면 그 면까지 자름 */
+      const col=cols.find(C=>inPoly(E[0],E[1],C.P));
+      if(col){const C=col.P;let t=Infinity;for(let i=0;i<C.length;i++){const r=rayT(E,[-u[0],-u[1]],C[i],C[(i+1)%C.length]);if(r&&r.t>0&&r.s>=0&&r.s<=1)t=Math.min(t,r.t)}
+        return{k:'col',w:col.k,t:isFinite(t)?t:0}}
       let best=null,bd=JT;
       members.forEach(s=>{if(s===m)return;const d=segD(E[0],E[1],s.P);if(d>bd)return;
         let k=1,kd=Infinity;for(let i=1;i<s.P.length;i++){const dd=segD(E[0],E[1],[s.P[i-1],s.P[i]]);if(dd<kd){kd=dd;k=i}}
@@ -83,6 +84,9 @@ function ends(members,cols,R){
         if(cos>0.87)return; /* 30° 이내로 나란하면 이어지는 보로 보고 제외 */
         const r=rayT(E,u,A,B);if(!r)return;bd=d;best={s,t:r.t}});
       if(best){const tw=best.s.sz?best.s.sz.tw:0;if(!best.s.sz)R.noTw.push(`${m.name} → ${best.s.name}`);return{k:'beam',ref:best.s.name,refMark:best.s.mark,ext:best.t,tw}}
+      /* 끝점이 기둥·벽 면 바로 앞에서 멈춘 경우(300 mm 이내): 면까지 늘림 */
+      let ft=Infinity,fw=null;cols.forEach(C=>{for(let i=0;i<C.P.length;i++){const r=rayT(E,u,C.P[i],C.P[(i+1)%C.P.length]);if(r&&r.t>=0&&r.t<=JT&&r.s>=0&&r.s<=1&&r.t<ft){ft=r.t;fw=C.k}}});
+      if(fw)return{k:'col',w:fw,t:-ft};
       R.free.push(`${m.name} (${Math.round(E[0])}, ${Math.round(E[1])})`);return{k:'free'}});
   });
   /* 서로 관통하는 선: 두 선이 모두 중간에서 교차 → 선을 지지점마다 끊어야 함 */
@@ -105,7 +109,9 @@ function build(txt){
     else if(t==='ARC')g={k:'a',x:gn(e,10),y:gn(e,20),r:gn(e,40),a1:gn(e,50),a2:gn(e,51)};
     else{if(ly!=='SB-BG')warn.push(`${ly} 레이어의 ${t} 객체는 읽지 않습니다${t==='INSERT'?' (블록 분해 필요)':''}`);continue}
     if(ly==='SB-BG')bg.push(g);
-    else if(ly==='SB-COL'){bg.push(g);if(g.k==='l'&&(g.cl||g.P.length>3))cols.push(g.P)}
+    else if(ly==='SB-COL'||ly==='SB-WALL'){const k=ly==='SB-WALL'?'wall':'col';
+      if(g.k==='l'&&(g.cl||g.P.length>3))cols.push({P:g.P,k});
+      else{bg.push(g);if(g.k==='l')warn.push(`${ly}에 닫히지 않은 선이 있습니다. 보 길이 보정에는 닫힌 폴리선만 씁니다.`)}}
     else if(ly==='SB-FRAME'){if(g.k==='t')ftx.push(g);else if(g.k==='l'&&(g.cl||g.P.length>4))frames.push(g)}
     else if(ly==='SB-MAIN'||ly==='SB-TEMP'){if(g.k==='l'&&g.P.length>1){const len=polyLen(g.P),m=polyMid(g.P,len),a=g.P[0],b=g.P[g.P.length-1];
       mem.push({P:g.P,len,mx:m[0],my:m[1],ang:Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI,type:ly==='SB-MAIN'?'main':'temp'})}else warn.push(`${ly}에 선이 아닌 객체가 있습니다`)}
@@ -149,7 +155,7 @@ function build(txt){
   ends(members,cols,R);
   const all=[...members.flatMap(m=>m.P),...Fn.flatMap(f=>[[f.x0,f.y0],[f.x1,f.y1]])];
   const box=all.length?{x0:Math.min(...all.map(p=>p[0])),x1:Math.max(...all.map(p=>p[0])),y0:Math.min(...all.map(p=>p[1])),y1:Math.max(...all.map(p=>p[1]))}:{x0:0,x1:1000,y0:0,y1:1000};
-  return{members,frames:Fn,ftx,bg,R,box};
+  return{members,frames:Fn,ftx,bg,solids:cols,R,box};
 }
 /* 재업로드 시 상태 이어받기: 같은 층·부재명, 중점 100 mm 이내 */
 function carry(N){const map={};N.members.forEach(n=>{if(state[n.id])return;
@@ -196,7 +202,8 @@ function draw(){
   const frT=M.ftx.map(t=>txt(t,'#9fb3ab')).join('');
   const mm=M.members.map((m,i)=>`<path data-i="${i}" d="${d(m.P)}"${m.type==='temp'?' stroke-dasharray="6 4"':''}/>`).join('');
   const lb=M.members.map(m=>txt({x:m.mx,y:m.my,h:260,r:0,s:m.name},'#e4eee9','lbl')).join('');
-  svg.innerHTML=`<g fill="none" stroke="#2f3d39" stroke-width="1" vector-effect="non-scaling-stroke"><path d="${bgP}" vector-effect="non-scaling-stroke"/>${o}</g>${bgT}<g fill="none" stroke="#3f5a52" stroke-dasharray="8 6">${fr.replace(/<rect /g,'<rect vector-effect="non-scaling-stroke" ')}</g>${frT}<rect id="box" fill="rgba(230,245,200,.12)" stroke="#e6f5c8" vector-effect="non-scaling-stroke" display="none"/><g id="mg" fill="none" stroke-linecap="round">${mm.replace(/<path /g,'<path vector-effect="non-scaling-stroke" ')}</g><g style="paint-order:stroke" stroke="#0e1714" stroke-width="60">${lb}</g>`;
+  const sol=(M.solids||[]).map(c=>`<path d="${d(c.P)}Z" fill="${c.k==='wall'?'#2b3a4a':'#33413c'}" stroke="${c.k==='wall'?'#5d7690':'#5f716a'}" vector-effect="non-scaling-stroke"/>`).join('');
+  svg.innerHTML=`<g stroke-width="1">${sol}</g><g fill="none" stroke="#2f3d39" stroke-width="1" vector-effect="non-scaling-stroke"><path d="${bgP}" vector-effect="non-scaling-stroke"/>${o}</g>${bgT}<g fill="none" stroke="#3f5a52" stroke-dasharray="8 6">${fr.replace(/<rect /g,'<rect vector-effect="non-scaling-stroke" ')}</g>${frT}<rect id="box" fill="rgba(230,245,200,.12)" stroke="#e6f5c8" vector-effect="non-scaling-stroke" display="none"/><g id="mg" fill="none" stroke-linecap="round">${mm.replace(/<path /g,'<path vector-effect="non-scaling-stroke" ')}</g><g style="paint-order:stroke" stroke="#0e1714" stroke-width="60">${lb}</g>`;
   paint();
 }
 function paint(){
@@ -262,7 +269,7 @@ function sheet(){const el=$('#sheet'),n=selS.size;
   <div class="acts row">${ST.map((l,k)=>{const q=L.filter(m=>can(k,sOf(m.id))).length;return `<button data-s="${k}" ${q?'':'disabled'}><span><i class="dot" style="background:${CC[k]}"></i> ${l}</span><span class="k">${q}개 변경</span></button>`}).join('')}</div>
   <p class="small">버튼에 적힌 개수만 바뀝니다. 나머지는 이미 같은 상태이거나 권한 밖이라 제외됩니다.${note?' '+note:''}</p>
   <div class="drop"><button id="clr">선택 해제</button>${und}</div>`}
-const endTxt=e=>e.k==='beam'?`${esc(e.ref)}에 접합 · 웹 ${e.tw}/2 + 틈새 ${gap} → ${endD(e)>=0?'+':''}${endD(e).toFixed(1)} mm`:e.k==='col'?`기둥면까지 −${e.t.toFixed(0)} mm`:'<span style="color:var(--coral)">접합부 못 찾음 (보정 없음)</span>';
+const endTxt=e=>e.k==='col'?`${e.w==='wall'?'벽면':'기둥면'}까지 ${e.t>=0?'−':'+'}${Math.abs(e.t).toFixed(0)} mm`:e.k==='beam'?`${esc(e.ref)}에 접합 · 웹 ${e.tw}/2 + 틈새 ${gap} → ${endD(e)>=0?'+':''}${endD(e).toFixed(1)} mm`:e.k==='col'?`기둥면까지 −${e.t.toFixed(0)} mm`:'<span style="color:var(--coral)">접합부 못 찾음 (보정 없음)</span>';
 const nm=L=>L.length>1?`${L[0].name} 외 ${L.length-1}개`:L[0].name;
 const chunk=(a,n)=>{const o=[];for(let i=0;i<a.length;i+=n)o.push(a.slice(i,i+n));return o};
 /* 상태 쓰기: 1·2는 upsert, 0(미시공)은 행 삭제 */

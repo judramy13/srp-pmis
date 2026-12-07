@@ -114,7 +114,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
     <div class="ov floors" id="floors"></div>
     <div class="ov selb"><button id="boxb" aria-pressed="false">범위 끌어 선택</button><button id="allv">화면 안 전체</button></div>
     <div class="ov tools"><button id="zi" aria-label="확대">+</button><button id="zo" aria-label="축소">−</button><button id="zf" aria-label="화면 맞춤">⤢</button></div>
-    <div class="legend"><span><i class="dot" style="background:#5f6d68"></i>미시공</span><span><i class="dot" style="background:#ffb627"></i>시공 완료</span><span><i class="dot" style="background:#4ade95"></i>승인 완료</span><span>- - 가설</span></div>
+    <div class="legend"><span><i class="dot" style="background:#5f6d68"></i>미시공</span><span><i class="dot" style="background:#ffb627"></i>시공 완료</span><span><i class="dot" style="background:#4ade95"></i>승인 완료</span><span>- - 가설</span><span><i class="dot" style="background:#33413c;outline:1px solid #5f716a"></i>기둥</span><span><i class="dot" style="background:#2b3a4a;outline:1px solid #5d7690"></i>벽체</span></div>
     <div class="hint">클릭: 선택 추가·해제 · 왼쪽 끌기: 범위 선택 · 가운데/오른쪽 끌기: 이동 · 휠: 확대</div>
   </div>
 
@@ -211,7 +211,7 @@ code{font-family:ui-monospace,Consolas,monospace;font-size:12px;overflow-wrap:an
           <li><code>SB-MARK</code> 부재명 TEXT(예: SB14): 보 가까이(1 m 이내), 보와 평행</li>
           <li><code>SB-SIZE</code> 사이즈 TEXT(예: H 300x150x6.5x9, BH 1000x300x40/50 = 웹/플랜지): 같은 부재명 중 한 곳만 적어도 됨</li>
           <li>보 선은 <b>중심선</b>으로, 지지점(기둥·보)마다 끊기. 끝점은 지지 보 중심선 또는 기둥 중심에(300 mm 이내 허용)</li>
-          <li><code>SB-COL</code> 기둥·코어벽 외곽선(닫힌 폴리선, 실제 크기)</li>
+          <li><code>SB-COL</code> 기둥 외곽선, <code>SB-WALL</code> 벽체(코어벽 등) 외곽선: 닫힌 폴리선, 실제 크기. 보 끝이 안에 있거나 면 앞 300 mm 이내에서 멈추면 그 면까지로 길이 계산</li>
           <li><code>SB-FRAME</code> 층마다 닫힌 사각형 + 안에 층 이름 TEXT(예: 3F)</li>
           <li><code>SB-BG</code> 그리드 등 배경(표시만)</li>
           <li>고유번호 불필요. 층+부재명+위치가 같으면 재업로드해도 상태 유지</li>
@@ -240,6 +240,6 @@ const topObs=new ResizeObserver(fitTop);topObs.observe(top);
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="../pmis/js/config.js?v=3.12"></script>
-<script src="steel.js?v=1.2"></script>
+<script src="steel.js?v=1.3"></script>
 </body>
 </html>
