@@ -174,7 +174,7 @@ function build(txt){
   if(!F.length&&ftx.length)warn.push('SB-FRAME 레이어에 닫힌 폴리선(사각형)이 없습니다. 층 영역은 RECTANG 등 닫힌 폴리선으로 그려야 합니다.');
   const Fn=F.filter(f=>f.name).sort((a,b)=>flOrd(a.name)-flOrd(b.name));
   const A=assign(mk,mem),B=assign(sz,mem);
-  const R={free:[],noTw:[],cross:[],noMark:[],loneMark:[],loneSize:[],noSize:[],fromMark:[],conflict:[],bad:[],out:[],noName,warn:[...new Set(warn)]};
+  const R={dupLine:[],free:[],noTw:[],cross:[],noMark:[],loneMark:[],loneSize:[],noSize:[],fromMark:[],conflict:[],bad:[],out:[],noName,warn:[...new Set(warn)]};
   mk.forEach((t,i)=>{if(!A.tU.has(i))R.loneMark.push(`${t.s} (${Math.round(t.x)}, ${Math.round(t.y)})`)});
   sz.forEach((t,i)=>{if(!B.tU.has(i))R.loneSize.push(`${t.s} (${Math.round(t.x)}, ${Math.round(t.y)})`)});
   const members=[];
@@ -188,6 +188,8 @@ function build(txt){
   });
   // 같은 부재명의 사이즈를 빈 곳에 적용, 불일치 점검
   /* 같은 층·같은 부재명끼리만 사이즈를 비교·공유 (층이 다르면 같은 부재명이라도 사이즈가 다를 수 있음) */
+  /* 겹쳐 그린 중복 선(같은 층·부재명·위치·방향): 첫 번째만 남기고 목록으로 알림 */
+  {const seenK=new Set();for(let i=0;i<members.length;i++){const m=members[i];if(seenK.has(m.id)){R.dupLine.push(`${m.floor} ${m.mark} (${Math.round(m.mx)}, ${Math.round(m.my)})`);members.splice(i--,1)}else seenK.add(m.id)}}
   const FK=m=>m.floor+'|'+m.mark,byMark={};members.forEach(m=>{if(m.sz)(byMark[FK(m)]=byMark[FK(m)]||new Set()).add(m.sz.label)});
   for(const[k,v]of Object.entries(byMark))if(v.size>1)R.conflict.push(`${k.replace('|',' ')}: ${[...v].join(' / ')}`);
   members.forEach(m=>{if(m.sz)return;const v=byMark[FK(m)];
@@ -319,7 +321,7 @@ const endTxt=e=>e.k==='col'?`${e.w==='wall'?'벽면':'기둥면'}까지 ${e.t>=0
 const nm=L=>L.length>1?`${L[0].name} 외 ${L.length-1}개`:L[0].name;
 const chunk=(a,n)=>{const o=[];for(let i=0;i<a.length;i+=n)o.push(a.slice(i,i+n));return o};
 /* 상태 쓰기: 1·2는 upsert, 0(미시공)은 행 삭제 */
-async function writeStatus(keys,to){
+async function writeStatus(keys,to){keys=[...new Set(keys)]; /* 같은 키가 두 번 들어가면 서버가 거부하므로 중복 제거 */
   if(to===0){for(const c of chunk(keys,150)){const{error}=await db.from('steel_status').delete().in('member_key',c);if(error)throw error}}
   else{for(const c of chunk(keys,500)){const{error}=await db.from('steel_status').upsert(c.map(k=>({member_key:k,status:to})),{onConflict:'member_key'});if(error)throw error}}
 }
@@ -352,7 +354,7 @@ function report(N,name){const R=N.R,mp=carry(N),ids=new Set(N.members.map(m=>m.i
   N.map=mp;
   const row=(l,a,bad,cnt)=>`<div class="rrow ${bad?(cnt?'bad':'ok'):''}"><span>${l}</span><span class="num">${cnt}</span></div>${cnt&&a?`<details><summary>${l} 목록</summary><ul>${a.slice(0,40).map(x=>`<li>${esc(x)}</li>`).join('')}${a.length>40?`<li>외 ${a.length-40}건</li>`:''}</ul></details>`:''}`;
   $('#rep').innerHTML=`<div class="small">${esc(name)} · 층 프레임 ${N.frames.length}개(${N.frames.map(f=>esc(f.name)).join(', ')||'없음'})</div>`+
-  row('연결된 부재',null,false,N.members.length)+row('부재명 없는 선 (제외됨)',R.noMark,true,R.noMark.length)+row('보에 연결 안 된 부재명',R.loneMark,true,R.loneMark.length)+
+  row('연결된 부재',null,false,N.members.length)+row('겹쳐 그린 중복 선 (1개만 사용)',R.dupLine,true,R.dupLine.length)+row('부재명 없는 선 (제외됨)',R.noMark,true,R.noMark.length)+row('보에 연결 안 된 부재명',R.loneMark,true,R.loneMark.length)+
   row('사이즈 없는 부재',R.noSize,true,R.noSize.length)+row('해석 못한 사이즈',R.bad,true,R.bad.length)+row('같은 층·같은 부재명인데 사이즈가 다름',R.conflict,true,R.conflict.length)+
   row('보에 연결 안 된 사이즈',R.loneSize,true,R.loneSize.length)+row('접합부를 못 찾은 단부 (길이 보정 없음)',R.free,true,R.free.length)+row('지지 보 사이즈가 없어 웹 공제 못한 단부',R.noTw,true,R.noTw.length)+row('서로 관통하는 선 (지지점마다 끊어야 함)',R.cross,true,R.cross.length)+
   row('같은 부재명에서 사이즈를 가져온 부재명',R.fromMark,false,R.fromMark.length)+
