@@ -302,7 +302,7 @@ async function applyPend(){if(!pend||busy)return;busy=true;const btn=$('#apply')
     await addLog({label:`도면 반영: ${pendFile.name}`,note:`부재 ${pend.members.length}개`,cnt:pend.members.length});
     M=pend;pend=null;pendFile=null;selS=new Set();last=null;
     $('#rep').innerHTML='<div class="rrow ok">새 도면을 저장했습니다. 이제 모두에게 이 도면이 보입니다.</div>';
-    draw();goFloor('ALL');summary();sheet();upUI();
+    draw();goFloor('ALL');summary();sheet();upUI();$('#nodxf').hidden=true;
   }catch(e){toast('반영하지 못했습니다: '+errMsg(e),true);if(btn){btn.disabled=false;btn.textContent='반영 (서버에 저장)'}}
   finally{busy=false}}
 async function saveSetting(key,value){const{error}=await db.from('steel_settings').upsert({key,value});if(error)toast('설정을 저장하지 못했습니다: '+errMsg(error),true)}
@@ -351,7 +351,7 @@ async function boot(){if(booted)return;gate('loading');
   role=r.data;if(!role)return gate('noacc');
   booted=true;gate('app');
   $('#who').textContent=`${me.name} · ${RN[role]}`;
-  try{await loadAll();subscribe()}catch(e){toast('불러오지 못했습니다: '+errMsg(e),true);$('#find').textContent='불러오지 못했습니다. 새로고침해 보세요.'}
+  try{await Promise.race([loadAll(),new Promise((_,rej)=>setTimeout(()=>rej(new Error('서버 응답이 20초 넘게 없습니다. 새로고침해 보세요.')),20000))]);subscribe()}catch(e){toast('불러오지 못했습니다: '+errMsg(e),true);$('#find').textContent='불러오지 못했습니다. 새로고침해 보세요.'}
 }
 $('#loginForm').addEventListener('submit',async e=>{e.preventDefault();const b=$('#lbtn');b.disabled=true;
   const{error}=await db.auth.signInWithPassword({email:$('#lemail').value.trim(),password:$('#lpw').value});b.disabled=false;

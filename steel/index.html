@@ -5,39 +5,42 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>철골 보 설치현황 · 서리풀 북측</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
-/* VOICE: 현장 공정판 — 짧고 단정한 숫자 위주
-   IDEA: 철골 반입·설치 공정 보드. 도면 위 부재가 상태 색으로 칠해지는 현장 상황판
-   PICTURE: CAD처럼 어두운 캔버스 위 보 평면도(미시공 회색 / 시공 완료 호박색 / 승인 완료 초록)
-   COLOUR+TYPE: 딥그린 #00463c 상단, 흰 본문, 라임화이트·코랄(오류) / Inter Tight + Inter + Noto Sans KR
-   LAYOUT: 결론 수치 → 도면 → 층별 진행 → 업로드·검사 */
+/* VOICE: 현장 공정판 — 숫자 위주, 짧고 단정
+   IDEA: CAD 화면 같은 작업판. 한 화면에 도면·수치·작업 패널
+   PICTURE: 어두운 도면 캔버스가 화면 대부분, 부재는 상태 색
+   COLOUR+TYPE: 딥그린 #00463c 상단 바, 라임화이트·호박·초록 상태색, 코랄 오류 / Pretendard
+   LAYOUT: PC = 상단 바(수치·필터) + 도면(가득) + 오른쪽 탭 패널, 스크롤 없음 / 좁은 화면 = 세로 쌓기 */
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0c1412);--ink:light-dark(#10201c,#e4eee9);--mut:light-dark(#5b6b66,#9aaba5);--line:light-dark(#dfe6e3,#24332f);--card:light-dark(#f4f7f6,#13201c);--hd:#00463c;--lime:#e6f5c8;--coral:#ff6f59;--s0:light-dark(#c3cbc8,#3c4a46);--s1:#f2a516;--s2:light-dark(#1f9d6b,#3ccf8e)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+[hidden]{display:none!important}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
-h1,h2,.num{font-family:"Inter Tight","Noto Sans KR",sans-serif;font-weight:700;line-height:1.1;text-wrap:balance}
-h2{font-size:20px;margin:0 0 12px}
-.band{padding:clamp(20px,3.5vw,48px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
-button,select,input{font:inherit;font-size:16px}
-button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px;cursor:pointer}
-button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--s1);outline-offset:2px}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Pretendard Variable",Pretendard,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num{font-weight:700;line-height:1.15;letter-spacing:-.01em}
+h2{font-size:16px;margin:0 0 10px}
+button,select,input{font:inherit;font-size:15px}
+button{min-height:40px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 12px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--s1);outline-offset:2px}
 button:disabled{opacity:.4;cursor:not-allowed}
 .small{font-size:13px;color:var(--mut)}
-.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:#10201c;color:#fff;padding:12px 18px;border-radius:12px;font-size:15px;max-width:min(92vw,520px);z-index:20;transition:.2s}
+.dot{width:10px;height:10px;border-radius:3px;display:inline-block;flex:none}
+.bar{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--s0)}.bar i{display:block;height:100%}
+.prim{background:var(--hd);color:#fff;border-color:var(--hd);font-weight:600}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:#10201c;color:#fff;padding:12px 18px;border-radius:12px;max-width:min(92vw,520px);z-index:30;transition:.2s}
 .toast.show{opacity:1;transform:translate(-50%,0)}.toast.bad{background:#b3261e}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
+
 <style>
 .gate{min-height:100vh;display:grid;place-items:center;background:var(--hd);padding:24px}
 .gcard{width:min(100%,400px);background:var(--bg);color:var(--ink);border-radius:18px;padding:28px 24px}
-.gcard h1{font-size:26px;margin:0 0 4px}.gcard .small{margin:0 0 18px}
+.gcard h1{font-size:24px;margin:0 0 4px}.gcard>.small{margin:0 0 18px}
 .gcard label{display:block;font-size:14px;font-weight:600;margin-bottom:12px}
-.gcard input{display:block;width:100%;margin-top:6px;min-height:46px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--card);color:var(--ink)}
-.gcard .prim{width:100%;margin-top:6px}
+.gcard input{display:block;width:100%;margin-top:6px;min-height:46px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--card);color:var(--ink);font-size:16px}
+.gcard .prim{width:100%;min-height:46px;margin-top:6px}
 .gcard .links{display:flex;justify-content:space-between;gap:10px;margin-top:16px;font-size:14px}
 .gcard a{color:inherit}
 #gmsg{margin:8px 0 16px;line-height:1.6}
@@ -56,208 +59,186 @@ button:disabled{opacity:.4;cursor:not-allowed}
     <div class="links"><a href="/">← 처음으로</a><a href="/pmis/">비밀번호 찾기·계정은 PMIS에서</a></div>
   </div>
 </section>
-<div id="app" hidden>
 
+<div id="app" hidden>
 <style>
-.hd{background:var(--hd);color:#fff}
-.hd .top{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
-.hd h1{font-size:clamp(26px,4vw,40px);margin:0}
-.hd .tag{font-size:13px;color:var(--lime);opacity:.85}
-.hnav{display:flex;flex-wrap:wrap;gap:6px}.hbtn{display:inline-flex;align-items:center;min-height:40px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.35);background:transparent;color:#fff;text-decoration:none;font-size:14px}
-.role{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--lime)}
-.role select{min-height:44px;border-radius:10px;border:0;padding:0 10px;background:var(--lime);color:#00463c;font-weight:600}
-.find{margin:18px 0 6px;font-size:clamp(20px,3vw,28px)}
-.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:rgba(255,255,255,.18);margin-top:16px;border-radius:12px;overflow:hidden}
-.kpi{background:var(--hd);padding:12px 14px}
-.kpi .num{font-size:clamp(24px,4vw,36px)}
-.kpi .l{font-size:13px;color:var(--lime);display:flex;align-items:center;gap:6px}
-.kpi .p{font-size:13px;opacity:.8}
-.dot{width:10px;height:10px;border-radius:3px;display:inline-block;flex:none}
-.bar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--s0)}
-.bar i{display:block;height:100%}
-.hd .bar{margin-top:14px;background:rgba(255,255,255,.2)}
-.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
-.chip{border-radius:22px;background:transparent;color:#fff;border-color:rgba(255,255,255,.35)}
+.top{background:var(--hd);color:#fff;padding:10px 16px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px 20px;align-items:center}
+.ttl h1{font-size:19px;margin:0;white-space:nowrap}.ttl div{font-size:12px;color:var(--lime);opacity:.9;white-space:nowrap}
+.mid{display:grid;gap:6px}
+#find{font-size:15px;font-weight:700}
+#tbar{background:rgba(255,255,255,.2);height:6px}
+.kpis{display:flex;gap:4px 18px;flex-wrap:wrap}
+.kpi{display:flex;align-items:baseline;gap:6px;white-space:nowrap}
+.kpi .l{font-size:12px;color:var(--lime);display:flex;align-items:center;gap:5px}
+.kpi .num{font-size:17px}.kpi .p{font-size:12px;opacity:.8}
+.rt-side{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;align-items:center}
+.chip,.hbtn{min-height:34px;border-radius:17px;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35);padding:0 12px;font-size:13px;text-decoration:none;display:inline-flex;align-items:center}
+.hbtn{border-radius:9px}
 .chip[aria-pressed=true]{background:var(--lime);color:#00463c;border-color:var(--lime);font-weight:600}
-@media(max-width:600px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.sep{width:1px;height:22px;background:rgba(255,255,255,.25);margin:0 4px}
 </style>
-<header class="hd band">
-<div class="wrap">
-  <div class="top">
-    <div><h1>철골 보 설치현황</h1><div class="tag">서리풀 북측 · <span id="who"></span></div></div>
-    <div class="hnav"><a class="hbtn" href="/">처음</a><a class="hbtn" href="/pmis/">PMIS</a><button class="hbtn" id="reload" type="button">새로고침</button><button class="hbtn" id="logout" type="button">로그아웃</button></div>
+<header class="top">
+  <div class="ttl"><h1>철골 보 설치현황</h1><div>서리풀 북측 · <span id="who"></span></div></div>
+  <div class="mid"><div id="find">불러오는 중…</div><div class="bar" id="tbar"></div><div class="kpis" id="kpis"></div></div>
+  <div class="rt-side">
+    <span role="group" aria-label="부재 분류 필터" style="display:contents">
+      <button class="chip" data-f="all" aria-pressed="true">전체</button><button class="chip" data-f="main" aria-pressed="false">본 부재</button><button class="chip" data-f="temp" aria-pressed="false">가설</button>
+    </span>
+    <span class="sep"></span>
+    <a class="hbtn" href="/">처음</a><a class="hbtn" href="/pmis/">PMIS</a><button class="hbtn" id="reload" type="button">새로고침</button><button class="hbtn" id="logout" type="button">로그아웃</button>
   </div>
-  <div class="find num" id="find">도면을 불러오는 중…</div>
-  <div class="bar" id="tbar"></div>
-  <div class="kpis" id="kpis"></div>
-  <div class="chips" role="group" aria-label="부재 분류 필터">
-    <button class="chip" data-f="all" aria-pressed="true">전체 부재</button>
-    <button class="chip" data-f="main" aria-pressed="false">본 부재</button>
-    <button class="chip" data-f="temp" aria-pressed="false">가설 부재</button>
-  </div>
-</div>
 </header>
 
 <style>
-.vw{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;align-items:start}
-.cv{position:relative;height:clamp(380px,64vh,760px);background:#0e1714;border-radius:14px;overflow:hidden}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 380px;height:calc(100vh - var(--toph,76px))}
+.cv{position:relative;background:#0e1714;overflow:hidden}
 .cv svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;user-select:none}
+.cv svg.boxm{cursor:crosshair}
 .cv .lbl{display:none}.cv svg.zin .lbl{display:inline}
-.tools{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px}
-.tools button{width:44px;padding:0;background:rgba(14,23,20,.85);color:#e4eee9;border-color:#2c3c37;font-size:20px}
-.floors{display:flex;gap:6px;overflow-x:auto;position:absolute;left:10px;top:10px;right:64px;padding-bottom:4px}
-.floors button{flex:none;background:rgba(14,23,20,.85);color:#e4eee9;border-color:#2c3c37;font-size:14px}
-.floors button[aria-pressed=true]{background:#e6f5c8;color:#00463c}
-.legend{position:absolute;left:10px;bottom:10px;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:#cfdad5;background:rgba(14,23,20,.85);padding:6px 10px;border-radius:8px}
+.ov{position:absolute;display:flex;gap:6px}
+.ov button{background:rgba(14,23,20,.88);color:#e4eee9;border-color:#2c3c37;font-size:13px}
+.ov button[aria-pressed=true]{background:#e6f5c8;color:#00463c;font-weight:600}
+.floors{left:10px;top:10px;right:200px;overflow-x:auto;padding-bottom:4px}.floors button{flex:none}
+.selb{right:58px;top:10px}
+.tools{right:10px;top:10px;flex-direction:column}.tools button{width:40px;padding:0;font-size:18px}
+.legend{position:absolute;left:10px;bottom:10px;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:#cfdad5;background:rgba(14,23,20,.88);padding:6px 10px;border-radius:8px}
 .legend span{display:flex;align-items:center;gap:6px}
-.sheet{background:var(--card);border-radius:14px;padding:16px;border:1px solid var(--line)}
-.sheet .id{font-size:24px}
-.sheet dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:10px 0 14px;font-size:15px}
+.hint{position:absolute;right:10px;bottom:10px;font-size:12px;color:#8fa19a;background:rgba(14,23,20,.88);padding:6px 10px;border-radius:8px;max-width:340px}
+#nodxf{position:absolute;left:16px;right:16px;top:45%;text-align:center;color:#cfdad5;margin:0;font-size:15px}
+</style>
+<div class="main">
+  <div class="cv">
+    <svg id="svg" aria-label="철골 보 평면도"></svg>
+    <p id="nodxf" hidden>아직 도면이 없습니다. 관리자가 오른쪽 ‘도면·권한’ 탭에서 DXF를 올리면 표시됩니다.</p>
+    <div class="ov floors" id="floors"></div>
+    <div class="ov selb"><button id="boxb" aria-pressed="false">범위 끌어 선택</button><button id="allv">화면 안 전체</button></div>
+    <div class="ov tools"><button id="zi" aria-label="확대">+</button><button id="zo" aria-label="축소">−</button><button id="zf" aria-label="화면 맞춤">⤢</button></div>
+    <div class="legend"><span><i class="dot" style="background:#5f6d68"></i>미시공</span><span><i class="dot" style="background:#ffb627"></i>시공 완료</span><span><i class="dot" style="background:#4ade95"></i>승인 완료</span><span>- - 가설</span></div>
+    <div class="hint">탭하면 선택에 추가, 다시 탭하면 해제 · 휠·두 손가락으로 확대 · 끌어서 이동</div>
+  </div>
+
+<style>
+.side{display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--bg);min-height:0}
+.tabs{display:flex;border-bottom:1px solid var(--line);flex:none}
+.tabs button{flex:1;border:0;border-radius:0;background:none;min-height:44px;font-size:14px;color:var(--mut);border-bottom:2px solid transparent;padding:0 4px}
+.tabs button[aria-selected=true]{color:var(--ink);font-weight:700;border-bottom-color:var(--hd)}
+.pane{flex:1;overflow:auto;padding:14px 16px 24px;min-height:0}
+/* 선택 패널 */
+.sheet .id{font-size:20px}
+.sheet dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:10px 0 14px;font-size:14px}
 .sheet dt{color:var(--mut)}.sheet dd{margin:0}
 .acts{display:grid;gap:8px}
 .acts button{text-align:left;display:flex;align-items:center;gap:10px}
 .acts button[aria-current=true]{border-width:2px;border-color:var(--ink);font-weight:600}
-.empty{color:var(--mut);font-size:15px}
-@media(max-width:900px){.vw{grid-template-columns:minmax(0,1fr)}
- .sheet.open{position:fixed;left:0;right:0;bottom:0;z-index:5;border-radius:16px 16px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.25);max-height:70vh;overflow:auto;padding-bottom:max(16px,env(safe-area-inset-bottom))}
- .sheet:not(.open){display:none}}
-.x{float:right;width:44px;padding:0}
-.mbar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
-.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
-.seg button{border:0;border-radius:0}
-.seg button[aria-pressed=true],#boxb[aria-pressed=true]{background:var(--hd);color:#fff;font-weight:600}
-.cv svg.boxm{cursor:crosshair}
 .acts.row{grid-template-columns:repeat(3,minmax(0,1fr))}
-.acts.row button{flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;padding:6px 10px;min-height:58px;font-size:15px}
-.acts .k{font-size:13px;color:var(--mut)}
-.sheet .drop{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-@media(max-width:900px){.acts.row+p.small{display:none}.sheet .id{font-size:20px}}
-</style>
-<section class="band">
-<div class="wrap vw">
-  <div>
-    <h2>도면 부재 현황</h2>
-    <div class="mbar">
-      <button id="boxb" aria-pressed="false">범위 끌어 선택</button>
-      <button id="allv">화면 안 전체</button>
-    </div>
-    <div class="cv">
-      <svg id="svg" aria-label="철골 보 평면도"></svg>
-      <p id="nodxf" hidden style="position:absolute;inset:auto 16px 50% 16px;text-align:center;color:#cfdad5;margin:0">아직 도면이 없습니다. 관리자가 아래에서 DXF를 올리면 표시됩니다.</p>
-      <div class="floors" id="floors"></div>
-      <div class="tools"><button id="zi" aria-label="확대">+</button><button id="zo" aria-label="축소">−</button><button id="zf" aria-label="화면 맞춤">⤢</button></div>
-      <div class="legend"><span><i class="dot" style="background:#5f6d68"></i>미시공</span><span><i class="dot" style="background:#ffb627"></i>시공 완료</span><span><i class="dot" style="background:#4ade95"></i>승인 완료</span><span>- - 가설</span></div>
-    </div>
-    <p class="small">부재를 탭할 때마다 선택에 추가되고, 다시 탭하면 빠집니다. ‘범위 끌어 선택’을 켜고 도면을 끌면 사각형 안의 부재를 한 번에 고릅니다. 두 손가락으로 확대하면 부재번호가 보입니다.</p>
-  </div>
-  <aside class="sheet" id="sheet"><p class="empty">부재를 탭해 선택하세요.</p></aside>
-</div>
-</section>
-
-<style>
-.fl{display:grid;gap:4px}
-.fr{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);background:none;border-left:0;border-right:0;border-top:0;border-radius:0;text-align:left;width:100%}
-.fr b{font-family:"Inter Tight",sans-serif;font-size:18px}
-.fr .n{font-size:14px;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
-.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px)}
-.logl{list-style:none;padding:0;margin:0;font-size:14px}
+.acts.row button{flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;padding:6px 10px;min-height:56px;font-size:14px}
+.acts .k{font-size:12px;color:var(--mut)}
+.empty{color:var(--mut)}
+.x{float:right;width:40px;padding:0}
+.drop{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+/* 층별 */
+.fl{display:grid}
+.fr{display:grid;grid-template-columns:44px minmax(0,1fr);grid-template-rows:auto auto;gap:4px 10px;align-items:center;padding:9px 0;border:0;border-bottom:1px solid var(--line);background:none;border-radius:0;text-align:left;width:100%;min-height:0}
+.fr b{grid-row:span 2;font-size:16px}
+.fr .n{font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
+/* 물량 */
+.scroll{overflow-x:auto}
+.qt{width:100%;border-collapse:collapse;font-size:13px}
+.qt th,.qt td{padding:7px 5px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.qt th:first-child,.qt td:first-child{text-align:left;white-space:normal}
+.qt th{font-size:12px;color:var(--mut);font-weight:600}
+.qt tfoot td{font-weight:700;border-bottom:0}
+.qt input{width:68px;min-height:34px;border:1px solid var(--line);border-radius:7px;padding:0 6px;text-align:right;background:var(--bg);color:var(--ink);font-size:13px}
+.qt .src{display:block;font-size:11px;color:var(--mut)}
+#gapw input{width:70px;min-height:36px;border:1px solid var(--line);border-radius:8px;padding:0 8px;text-align:right;background:var(--bg);color:var(--ink)}
+/* 기록 */
+.logl{list-style:none;padding:0;margin:0;font-size:13px}
 .logl li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .logl time{color:var(--mut);white-space:nowrap}
-@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
-</style>
-<section class="band" style="padding-top:0">
-<div class="wrap two">
-  <div><h2>층별 진행률</h2><div class="fl" id="fl"></div><p class="small">층 이름을 누르면 도면이 그 층으로 이동합니다.</p></div>
-  <div><h2>최근 상태 변경</h2><ul class="logl" id="log"></ul></div>
-</div>
-</section>
-
-<style>
-.up{background:var(--card);border-top:1px solid var(--line)}
-.drop{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.rep{margin-top:16px;display:grid;gap:10px}
-.rrow{display:flex;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}
+/* 도면·권한 */
+.rep{margin-top:12px;display:grid;gap:8px}
+.rrow{display:flex;justify-content:space-between;gap:12px;padding:8px 10px;border-radius:9px;background:var(--card);border:1px solid var(--line);font-size:13px}
 .rrow.bad{border-color:var(--coral)}.rrow.ok{border-color:var(--s2)}
-.rrow .num{font-size:20px}
-details{border-top:1px solid var(--line);padding:10px 0}
-summary{cursor:pointer;min-height:32px;font-weight:600}
-details ul{margin:6px 0;padding-left:18px;font-size:14px}
-code{font-family:ui-monospace,Consolas,monospace;font-size:14px;overflow-wrap:anywhere}
-.rules li{margin:4px 0}
-.prim{background:var(--hd);color:#fff;border-color:var(--hd);font-weight:600}
-</style>
-<style>
-.scroll{overflow-x:auto}
-.qt{width:100%;border-collapse:collapse;font-size:15px}
-.qt th,.qt td{padding:9px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-.qt th:first-child,.qt td:first-child{text-align:left}
-.qt th{font-size:13px;color:var(--mut);font-weight:600}
-.qt tfoot td{font-weight:700;border-bottom:0}
-.qt input{width:84px;min-height:40px;border:1px solid var(--line);border-radius:8px;padding:0 8px;text-align:right;background:var(--bg);color:var(--ink)}
-.rt td{white-space:normal}.rt select{min-height:40px;border-radius:8px;border:1px solid var(--line);padding:0 8px;background:var(--bg);color:var(--ink)}
-.qt .src{display:block;font-size:12px;color:var(--mut)}
-</style>
-<section class="band" style="padding-top:0">
-<div class="wrap">
-  <h2>사이즈별 물량</h2>
-  <div class="scroll"><table class="qt" id="qt"></table></div>
-  <div id="gapw" class="drop" style="margin-top:12px"></div>
-  <p class="small">단위중량 계산값 = 판 단면적(필렛 미반영) × 7,850 kg/m³. 압연 H형강은 KS D 3502 표의 단위중량보다 약 2~4% 작게 나오므로, 관리자가 표 값을 입력하면 그 값을 씁니다. 중량 = 단위중량 × 순길이. 순길이는 보 양 끝을 자동 판별해 계산합니다. 보에 접합되는 끝은 지지 보 중심선에서 (지지 보 웹 두께 ÷ 2 + 틈새)를 빼고, 기둥에 닿는 끝은 기둥면까지로 자릅니다. 접합 플레이트·볼트 중량은 포함하지 않습니다. 본·가설 필터가 적용됩니다.</p>
-</div>
-</section>
+.rrow .num{font-size:16px}
+details{border-top:1px solid var(--line);padding:8px 0}
+summary{cursor:pointer;font-weight:600;font-size:14px}
+details ul{margin:6px 0;padding-left:18px;font-size:13px}
+code{font-family:ui-monospace,Consolas,monospace;font-size:12px;overflow-wrap:anywhere}
+.rules{padding-left:18px;font-size:13px;margin:6px 0}.rules li{margin:3px 0}
+.blk{margin-bottom:22px}
+.rt td{white-space:normal}.rt select{min-height:34px;border-radius:7px;border:1px solid var(--line);padding:0 6px;background:var(--bg);color:var(--ink);font-size:13px}
+#rq{width:100%;min-height:38px;border:1px solid var(--line);border-radius:9px;padding:0 10px;margin:4px 0 10px;background:var(--bg);color:var(--ink)}
 
-<style>
-.up{background:var(--card);border-top:1px solid var(--line)}
-.drop{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.rep{margin-top:16px;display:grid;gap:10px}
-.rrow{display:flex;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}
-.rrow.bad{border-color:var(--coral)}.rrow.ok{border-color:var(--s2)}
-.rrow .num{font-size:20px}
-details{border-top:1px solid var(--line);padding:10px 0}
-summary{cursor:pointer;min-height:32px;font-weight:600}
-details ul{margin:6px 0;padding-left:18px;font-size:14px}
-code{font-family:ui-monospace,Consolas,monospace;font-size:14px;overflow-wrap:anywhere}
-.rules li{margin:4px 0}
-.prim{background:var(--hd);color:#fff;border-color:var(--hd);font-weight:600}
+/* 좁은 화면: 세로로 쌓기 */
+@media(max-width:999px){
+  .top{grid-template-columns:minmax(0,1fr) auto}.mid{grid-column:1/-1;grid-row:2}.rt-side{grid-column:1/-1;justify-content:flex-start}
+  .main{display:block;height:auto}
+  .cv{height:62vh;min-height:360px}
+  .hint{display:none}.floors{right:10px;top:54px}.selb{left:10px;right:auto}
+  .side{border-left:0}.pane{overflow:visible}
+  .sheet.open{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--bg);border-radius:16px 16px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.25);max-height:70vh;overflow:auto;padding:16px 16px max(16px,env(safe-area-inset-bottom))}
+  .acts.row+p.small{display:none}
+}
 </style>
-<section class="band up">
-<div class="wrap two">
-  <div>
-    <h2>DXF 업로드 · 검사</h2>
-    <div id="upwrap"></div>
-    <div class="rep" id="rep"></div>
-  </div>
-  <div>
-    <h2>DXF 작성 규칙</h2>
-    <ul class="rules">
-      <li><code>SB-MAIN</code> 본 부재, <code>SB-TEMP</code> 가설 부재: 부재 1개 = LINE 또는 폴리선 1개</li>
-      <li><code>SB-MARK</code> 부재명 TEXT(예: SB14): 보 가까이(1 m 이내), 보와 평행하게</li>
-      <li><code>SB-SIZE</code> 사이즈 TEXT(예: H 300x150x6.5x9, BH 1000x300x40/50): 보 가까이, 보와 평행하게. 같은 부재명 중 한 곳에만 적어도 나머지에 적용됩니다.</li>
-      <li><b>보 선은 중심선으로</b> 그리고 지지점(기둥·보)마다 끊습니다. 끝점은 지지 보 중심선 또는 기둥 중심에 붙입니다(300 mm 이내 허용). 실제 길이는 프로그램이 계산합니다.</li>
-      <li><code>SB-COL</code> 기둥·코어벽 외곽선(닫힌 폴리선, 실제 크기): 보 끝이 이 안에 있으면 면까지 자릅니다.</li>
-      <li><code>SB-FRAME</code> 층마다 닫힌 사각형 + 그 안에 층 이름 TEXT(예: 3F)</li>
-      <li><code>SB-BG</code> 기둥·그리드·코어 등 배경(표시만)</li>
-      <li>고유번호는 적지 않아도 됩니다. 층 + 부재명 + 위치로 부재를 구분하고, 위치와 부재명이 그대로면 재업로드해도 상태가 유지됩니다.</li>
-      <li>mm 단위, DXF 2013/2018 ASCII, 블록·Xref·MTEXT 금지, 원점 근처, PURGE 후 저장</li>
-    </ul>
-    <p class="small">도면은 비공개 저장소에 1개만 보관되며, 로그인한 권한자만 볼 수 있습니다. 상태 변경은 모두에게 바로 반영됩니다.</p>
-  </div>
+  <aside class="side">
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="sel" aria-selected="true">선택</button>
+      <button role="tab" data-tab="floor" aria-selected="false">층별</button>
+      <button role="tab" data-tab="qty" aria-selected="false">물량</button>
+      <button role="tab" data-tab="log" aria-selected="false">기록</button>
+      <button role="tab" data-tab="adm" aria-selected="false">도면·권한</button>
+    </div>
+    <div class="pane" data-pane="sel"><div class="sheet" id="sheet"><p class="empty">부재를 탭해 선택하세요.</p></div></div>
+    <div class="pane" data-pane="floor" hidden><div class="fl" id="fl"></div><p class="small">층 이름을 누르면 도면이 그 층으로 이동합니다.</p></div>
+    <div class="pane" data-pane="qty" hidden>
+      <div class="scroll"><table class="qt" id="qt"></table></div>
+      <div id="gapw" class="drop"></div>
+      <p class="small">단위중량 계산값 = 판 단면적(필렛 미반영) × 7,850 kg/m³. 압연 H형강은 KS 표 값보다 약 2~4% 작게 나오므로, 관리자가 표 값을 입력하면 그 값을 씁니다. 중량 = 단위중량 × 순길이(보 끝을 자동 판별: 지지 보 웹 두께/2 + 틈새 공제, 기둥면까지). 접합 플레이트·볼트는 제외. 본·가설 필터 적용.</p>
+    </div>
+    <div class="pane" data-pane="log" hidden><ul class="logl" id="log"></ul></div>
+    <div class="pane" data-pane="adm" hidden>
+      <div class="blk"><h2>DXF 업로드 · 검사</h2><div id="upwrap"></div><div class="rep" id="rep"></div></div>
+      <div class="blk" id="rolesec" hidden>
+        <h2>권한 관리</h2>
+        <p class="small">관리자: 전체 상태·도면·권한 / 작업자: 시공 완료까지 / 열람자: 보기만. 현장 작업자는 PMIS 사용자 관리에서 먼저 등록하세요(메뉴 권한은 없어도 됨).</p>
+        <input id="rq" type="search" placeholder="이름·회사·이메일 검색">
+        <div class="scroll" id="roles"></div>
+      </div>
+      <details class="blk"><summary>DXF 작성 규칙</summary>
+        <ul class="rules">
+          <li><code>SB-MAIN</code> 본 부재, <code>SB-TEMP</code> 가설 부재: 부재 1개 = LINE 또는 폴리선 1개</li>
+          <li><code>SB-MARK</code> 부재명 TEXT(예: SB14): 보 가까이(1 m 이내), 보와 평행</li>
+          <li><code>SB-SIZE</code> 사이즈 TEXT(예: H 300x150x6.5x9, BH 1000x300x40/50 = 웹/플랜지): 같은 부재명 중 한 곳만 적어도 됨</li>
+          <li>보 선은 <b>중심선</b>으로, 지지점(기둥·보)마다 끊기. 끝점은 지지 보 중심선 또는 기둥 중심에(300 mm 이내 허용)</li>
+          <li><code>SB-COL</code> 기둥·코어벽 외곽선(닫힌 폴리선, 실제 크기)</li>
+          <li><code>SB-FRAME</code> 층마다 닫힌 사각형 + 안에 층 이름 TEXT(예: 3F)</li>
+          <li><code>SB-BG</code> 그리드 등 배경(표시만)</li>
+          <li>고유번호 불필요. 층+부재명+위치가 같으면 재업로드해도 상태 유지</li>
+          <li>mm 단위, DXF 2013/2018 ASCII, 블록·Xref·MTEXT 금지, 원점 근처, PURGE 후 저장</li>
+        </ul>
+      </details>
+      <p class="small">도면은 비공개 저장소에 1개만 보관되며 로그인한 권한자만 볼 수 있습니다.</p>
+    </div>
+  </aside>
 </div>
-</section>
-
-<section class="band" id="rolesec" hidden>
-<div class="wrap">
-  <h2>철골 현황 권한 관리</h2>
-  <p class="small">관리자: 모든 상태 변경·도면 업로드·권한 관리 / 작업자: 시공 완료까지 / 열람자: 보기만. PMIS에 등록된 사용자만 표시됩니다. 현장 작업자는 PMIS 사용자 관리에서 먼저 등록하세요(메뉴 권한은 없어도 됩니다).</p>
-  <input id="rq" type="search" placeholder="이름·회사·이메일 검색" style="width:min(100%,320px);min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;margin:6px 0 12px;background:var(--bg);color:var(--ink)">
-  <div class="scroll" id="roles"></div>
-</div>
-</section>
 </div>
 <div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+/* 오른쪽 탭 전환 + 부재를 고르면 '선택' 탭으로 자동 이동 + 상단 바 높이에 맞춰 도면 높이 조정 */
+const tabs=document.querySelectorAll('[data-tab]'),panes=document.querySelectorAll('[data-pane]');
+const show=t=>{tabs.forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===t));panes.forEach(p=>p.hidden=p.dataset.pane!==t)};
+tabs.forEach(b=>b.addEventListener('click',()=>show(b.dataset.tab)));
+const sh=document.getElementById('sheet');let wasOpen=false;
+new MutationObserver(()=>{const o=sh.classList.contains('open');if(o&&!wasOpen)show('sel');wasOpen=o}).observe(sh,{attributes:true,attributeFilter:['class']});
+const top=document.querySelector('.top');
+const fitTop=()=>document.documentElement.style.setProperty('--toph',top.offsetHeight+'px');
+const topObs=new ResizeObserver(fitTop);topObs.observe(top);
+}
+</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="../pmis/js/config.js?v=3.12"></script>
-<script src="steel.js?v=1.0"></script>
-
+<script src="steel.js?v=1.1"></script>
 </body>
 </html>
