@@ -11,7 +11,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 let me=null,role=null,filt='all',M=null,state={},log=[],uw={},gap=10,dxfMeta=null,selS=new Set(),boxOn=false,last=null,pend=null,pendFile=null,curFloor='ALL',busy=false;
 const fmt=t=>{const d=new Date(t);const p=n=>String(n).padStart(2,'0');return `${d.getMonth()+1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`};
 const t1=kg=>(kg/1000).toFixed(1);
-const EMPTY=()=>({members:[],frames:[],ftx:[],bg:[],solids:[],R:{},box:{x0:0,x1:1000,y0:0,y1:1000}});
+const EMPTY=()=>({members:[],frames:[],ftx:[],bg:[],solids:[],faces:[],R:{},box:{x0:0,x1:1000,y0:0,y1:1000}});
 let toastT=0;function toast(msg,bad){const el=$('#toast');el.textContent=msg;el.className='toast show'+(bad?' bad':'');clearTimeout(toastT);toastT=setTimeout(()=>el.className='toast',bad?6000:2600)}
 function errMsg(e){const m=e?.message||String(e);if(/row-level security|permission denied|policy/i.test(m))return '권한이 없습니다.';if(/steel_|does not exist|schema cache/i.test(m))return 'DB 설정(steel_setup.sql)이 아직 적용되지 않았습니다.';return m}
 
@@ -42,7 +42,7 @@ const flOrd=n=>{let m;if(m=/^B(\d+)/i.exec(n))return-+m[1];if(m=/^(\d+)F/i.exec(
 
 /* 사이즈 해석: H×B×tw×tf 또는 H×B×tw/tf (BH 등 접두어 허용) */
 function parseSize(s){
-  const t=s.toUpperCase().replace(/\s+/g,'').replace(/[×*]/g,'X');
+  const t=s.toUpperCase().replace(/\s+/g,'').replace(/[×*]/g,'X').replace(/X\//g,'/').replace(/\/X/g,'/');
   const m=/^([A-Z]*)-?(\d+(?:\.\d+)?)X(\d+(?:\.\d+)?)X(\d+(?:\.\d+)?)[X\/](\d+(?:\.\d+)?)$/.exec(t);
   if(!m)return null;
   const p=m[1]||'H',[H,B,tw,tf]=m.slice(2).map(Number);
@@ -59,8 +59,8 @@ const wOf=m=>unitW(m)*netLen(m)/1000;
 /* 텍스트 → 가장 가까운 보(1:1, 평행한 보 우선) */
 function assign(texts,mem){
   const cand=[];
-  texts.forEach((t,ti)=>mem.forEach((m,mi)=>{const d=segD(t.x,t.y,m.P);if(d>TOL)return;
-    const diff=Math.abs((((t.r-m.ang)%180)+180)%180),par=diff<12||diff>168;cand.push([d+(par?0:TOL),ti,mi])}));
+  texts.forEach((t,ti)=>{const tl=TOL+(t.h||0); /* 글자 크기만큼 허용거리 늘림(글자 중심이 보에서 떨어져 있음) */ mem.forEach((m,mi)=>{const d=segD(t.x,t.y,m.P);if(d>tl)return;
+    const diff=Math.abs((((t.r-m.ang)%180)+180)%180),par=diff<12||diff>168;cand.push([d+(par?0:tl),ti,mi])})});
   cand.sort((a,b)=>a[0]-b[0]);const tU=new Set(),mU=new Map();
   for(const[,ti,mi]of cand){if(tU.has(ti)||mU.has(mi))continue;tU.add(ti);mU.set(mi,ti)}
   return{tU,mU};
@@ -69,14 +69,18 @@ function assign(texts,mem){
 function rayT(E,u,A,B){const d=[B[0]-A[0],B[1]-A[1]],cr=u[0]*d[1]-u[1]*d[0];if(Math.abs(cr)<1e-9)return null;
   const w=[A[0]-E[0],A[1]-E[1]],t=(w[0]*d[1]-w[1]*d[0])/cr,s=(w[0]*u[1]-w[1]*u[0])/cr;return{t,s}}
 function inPoly(x,y,P){let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const[a,b]=[P[i],P[j]];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c}
-const JT=300; /* 단부가 다른 보 중심선에서 이 거리(mm) 안이면 그 보에 접합된 것으로 봄 */
-function ends(members,cols,R){
+const JT=300,FJ=700; /* FJ: 기둥·벽 면 앞에서 멈춘 보를 면까지 늘려주는 최대 거리(mm) */
+const JT_=JT; /* 단부가 다른 보 중심선에서 이 거리(mm) 안이면 그 보에 접합된 것으로 봄 */
+function ends(members,cols,faces,R){
   members.forEach(m=>{const P=m.P,n=P.length;
     m.ends=[[P[0],P[1]],[P[n-1],P[n-2]]].map(([E,Q])=>{const L=Math.hypot(E[0]-Q[0],E[1]-Q[1])||1,u=[(E[0]-Q[0])/L,(E[1]-Q[1])/L];
       /* 끝점이 기둥·벽 안에 있으면 그 면까지 자름 */
-      const col=cols.find(C=>inPoly(E[0],E[1],C.P));
-      if(col){const C=col.P;let t=Infinity;for(let i=0;i<C.length;i++){const r=rayT(E,[-u[0],-u[1]],C[i],C[(i+1)%C.length]);if(r&&r.t>0&&r.s>=0&&r.s<=1)t=Math.min(t,r.t)}
-        return{k:'col',w:col.k,t:isFinite(t)?t:0}}
+      /* 면까지 거리가 1.5 m를 넘으면(건물 외곽처럼 큰 도형) 기둥·벽 속으로 보지 않음 */
+      let ct=Infinity,cw=null;
+      cols.forEach(Cc=>{if(!inPoly(E[0],E[1],Cc.P))return;const C=Cc.P;let t=Infinity;
+        for(let i=0;i<C.length;i++){const r=rayT(E,[-u[0],-u[1]],C[i],C[(i+1)%C.length]);if(r&&r.t>0&&r.s>=0&&r.s<=1)t=Math.min(t,r.t)}
+        if(t<=1500&&t<ct){ct=t;cw=Cc.k}});
+      if(cw)return{k:'col',w:cw,t:ct};
       let best=null,bd=JT;
       members.forEach(s=>{if(s===m)return;const d=segD(E[0],E[1],s.P);if(d>bd)return;
         let k=1,kd=Infinity;for(let i=1;i<s.P.length;i++){const dd=segD(E[0],E[1],[s.P[i-1],s.P[i]]);if(dd<kd){kd=dd;k=i}}
@@ -85,8 +89,14 @@ function ends(members,cols,R){
         const r=rayT(E,u,A,B);if(!r)return;bd=d;best={s,t:r.t}});
       if(best){const tw=best.s.sz?best.s.sz.tw:0;if(!best.s.sz)R.noTw.push(`${m.name} → ${best.s.name}`);return{k:'beam',ref:best.s.name,refMark:best.s.mark,ext:best.t,tw}}
       /* 끝점이 기둥·벽 면 바로 앞에서 멈춘 경우(300 mm 이내): 면까지 늘림 */
-      let ft=Infinity,fw=null;cols.forEach(C=>{for(let i=0;i<C.P.length;i++){const r=rayT(E,u,C.P[i],C.P[(i+1)%C.P.length]);if(r&&r.t>=0&&r.t<=JT&&r.s>=0&&r.s<=1&&r.t<ft){ft=r.t;fw=C.k}}});
+      let ft=Infinity,fw=null;cols.forEach(C=>{for(let i=0;i<C.P.length;i++){const r=rayT(E,u,C.P[i],C.P[(i+1)%C.P.length]);if(r&&r.t>=0&&r.t<=FJ&&r.s>=0&&r.s<=1&&r.t<ft){ft=r.t;fw=C.k}}});
       if(fw)return{k:'col',w:fw,t:-ft};
+      /* 닫히지 않은 벽·기둥 선: 끝점 앞뒤로 면이 있으면(벽 속) 뒤쪽 면까지 자르고, 앞 300 mm 안에 면이 있으면 늘림 */
+      let fwd=Infinity,bwd=Infinity,fk=null,bk=null;
+      faces.forEach(Fc=>{for(let i=1;i<Fc.P.length;i++){const r=rayT(E,u,Fc.P[i-1],Fc.P[i]);if(!r||r.s<0||r.s>1)continue;
+        if(r.t>=0&&r.t<fwd){fwd=r.t;fk=Fc.k}if(r.t<0&&-r.t<bwd){bwd=-r.t;bk=Fc.k}}});
+      if(bk&&bwd<=1000&&fwd<=1500)return{k:'col',w:bk,t:bwd};
+      if(fk&&fwd<=FJ)return{k:'col',w:fk,t:-fwd};
       R.free.push(`${m.name} (${Math.round(E[0])}, ${Math.round(E[1])})`);return{k:'free'}});
   });
   /* 서로 관통하는 선: 두 선이 모두 중간에서 교차 → 선을 지지점마다 끊어야 함 */
@@ -95,13 +105,41 @@ function ends(members,cols,R){
       const r=rayT(A,[(B[0]-A[0])/la,(B[1]-A[1])/la],b.P[q-1],b.P[q]);
       if(r&&r.t>JT&&r.t<la-JT&&r.s>0.05&&r.s<0.95)R.cross.push(`${a.name} × ${b.name}`)}}
 }
+/* 구형 폴리선(POLYLINE + VERTEX … SEQEND, DXF R12 저장 등)을 LWPOLYLINE과 같은 형태로 변환 */
+function flatten(raw){const out=[];
+  for(let i=0;i<raw.length;i++){const e=raw[i];
+    if(e.t!=='POLYLINE'){if(e.t!=='VERTEX'&&e.t!=='SEQEND')out.push(e);continue}
+    const fl=e.p.find(q=>q[0]===70),p=[[8,(e.p.find(q=>q[0]===8)||[8,''])[1]],[70,fl?fl[1]:'0']];
+    for(i++;i<raw.length&&raw[i].t==='VERTEX';i++){const v=raw[i],vf=+(v.p.find(q=>q[0]===70)||[0,0])[1];if(vf&16||vf&128)continue;
+      const x=v.p.find(q=>q[0]===10),y=v.p.find(q=>q[0]===20);if(x&&y)p.push([10,x[1]],[20,y[1]])}
+    if(i<raw.length&&raw[i].t!=='SEQEND')i--;
+    out.push({t:'LWPOLYLINE',p})}
+  return out}
+/* 분해된 선(LINE·ARC·열린 폴리선)을 끝점끼리 이어 닫힌 도형을 복원. 이어지지 않는 선은 rest로 */
+function loops(segs){
+  const K=p=>Math.round(p[0])+','+Math.round(p[1]),adj=new Map();
+  segs.forEach((s,i)=>{for(const k of[K(s[0]),K(s[s.length-1])]){if(!adj.has(k))adj.set(k,[]);adj.get(k).push(i)}});
+  const used=new Set(),polys=[],rest=[];
+  segs.forEach((s,i)=>{if(used.has(i))return;used.add(i);
+    if(K(s[0])===K(s[s.length-1])&&s.length>3){polys.push(s.slice(0,-1));return}
+    const P=[...s],chain=[i],startK=K(s[0]);let endK=K(s[s.length-1]),ok=false;
+    for(let g=0;g<20000;g++){if(endK===startK){ok=true;break}
+      const at=adj.get(endK)||[],nx=at.filter(j=>!used.has(j));if(at.length!==2||nx.length!==1)break;
+      const j=nx[0],t=segs[j];used.add(j);chain.push(j);
+      const q=K(t[0])===endK?t:[...t].reverse();P.push(...q.slice(1));endK=K(q[q.length-1])}
+    if(ok&&P.length>=4)polys.push(P.slice(0,-1));else chain.forEach(j=>rest.push(segs[j]))});
+  return{polys,rest};
+}
+const arcPts=g=>{let a1=g.a1,a2=g.a2;if(a2<a1)a2+=360;const n=Math.max(4,Math.ceil((a2-a1)/10)),P=[];
+  for(let i=0;i<=n;i++){const a=(a1+(a2-a1)*i/n)*Math.PI/180;P.push([g.x+g.r*Math.cos(a),g.y+g.r*Math.sin(a)])}return P};
 function build(txt){
-  const ents=entities(txt),bg=[],frames=[],ftx=[],mem=[],mk=[],sz=[],cols=[],warn=[];
+  const ents=flatten(entities(txt)),bg=[],frames=[],ftx=[],mem=[],mk=[],sz=[],cols=[],warn=[],fseg=[],cseg={col:[],wall:[]};
   for(const e of ents){
     const ly=(gv(e,8)||'').toUpperCase();if(!ly.startsWith('SB-'))continue;
     const t=e.t;let g=null;
     if(t==='LINE')g={k:'l',P:[[gn(e,10),gn(e,20)],[gn(e,11),gn(e,21)]],cl:false};
-    else if(t==='LWPOLYLINE'){const P=[];for(const[c,v]of e.p){if(c===10)P.push([parseFloat(v),0]);else if(c===20&&P.length)P[P.length-1][1]=parseFloat(v)}g={k:'l',P,cl:(gn(e,70)&1)===1}}
+    else if(t==='LWPOLYLINE'){const P=[];for(const[c,v]of e.p){if(c===10)P.push([parseFloat(v),0]);else if(c===20&&P.length)P[P.length-1][1]=parseFloat(v)}
+      const n=P.length,shut=n>3&&Math.hypot(P[0][0]-P[n-1][0],P[0][1]-P[n-1][1])<1;g={k:'l',P,cl:(gn(e,70)&1)===1||shut}}
     else if(t==='TEXT'){const al=gn(e,72)||gn(e,73);g={k:'t',x:al?gn(e,11):gn(e,10),y:al?gn(e,21):gn(e,20),h:gn(e,40)||250,r:gn(e,50),s:clean(gv(e,1)||'')}}
     else if(t==='MTEXT'){const raw=e.p.filter(q=>q[0]===3).map(q=>q[1]).join('')+(gv(e,1)||''),dx=gv(e,11)!==undefined?gn(e,11):null;
       g={k:'t',x:gn(e,10),y:gn(e,20),h:gn(e,40)||250,r:dx!==null?Math.atan2(gn(e,21),dx)*180/Math.PI:gn(e,50)*180/Math.PI,s:clean(raw)}}
@@ -110,14 +148,20 @@ function build(txt){
     else{if(ly!=='SB-BG')warn.push(`${ly} 레이어의 ${t} 객체는 읽지 않습니다${t==='INSERT'?' (블록 분해 필요)':''}`);continue}
     if(ly==='SB-BG')bg.push(g);
     else if(ly==='SB-COL'||ly==='SB-WALL'){const k=ly==='SB-WALL'?'wall':'col';
-      if(g.k==='l'&&(g.cl||g.P.length>3))cols.push({P:g.P,k});
-      else{bg.push(g);if(g.k==='l')warn.push(`${ly}에 닫히지 않은 선이 있습니다. 보 길이 보정에는 닫힌 폴리선만 씁니다.`)}}
-    else if(ly==='SB-FRAME'){if(g.k==='t')ftx.push(g);else if(g.k==='l'&&(g.cl||g.P.length>4))frames.push(g)}
+      if(g.k==='l'&&g.cl&&g.P.length>=3)cols.push({P:g.P,k});
+      else if(g.k==='l')cseg[k].push(g.P);else if(g.k==='a')cseg[k].push(arcPts(g));else bg.push(g)}
+    else if(ly==='SB-FRAME'){if(g.k==='t')ftx.push(g);else if(g.k==='l'&&g.cl&&g.P.length>=3)frames.push(g);else if(g.k==='l')fseg.push(g.P)}
     else if(ly==='SB-MAIN'||ly==='SB-TEMP'){if(g.k==='l'&&g.P.length>1){const len=polyLen(g.P),m=polyMid(g.P,len),a=g.P[0],b=g.P[g.P.length-1];
       mem.push({P:g.P,len,mx:m[0],my:m[1],ang:Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI,type:ly==='SB-MAIN'?'main':'temp'})}else warn.push(`${ly}에 선이 아닌 객체가 있습니다`)}
     else if(ly==='SB-MARK'||ly==='SB-ID'){if(g.k==='t'&&g.s)mk.push(g)}
     else if(ly==='SB-SIZE'){if(g.k==='t'&&g.s)sz.push(g)}
   }
+  const fl=loops(fseg);fl.polys.forEach(P=>frames.push({P}));
+  if(fl.rest.length)warn.push(`SB-FRAME에 이어서 닫히지 않는 선 ${fl.rest.length}개가 있습니다(층 영역 인식 안 됨).`);
+  /* 닫힌 도형의 평균 두께(2×면적÷둘레)가 1.5 m를 넘으면(건물 외곽선 등) 기둥·벽 덩어리가 아니라 면 선으로만 사용 */
+  const thick=P=>{let A=0,L=0;for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];A+=a[0]*b[1]-b[0]*a[1];L+=Math.hypot(b[0]-a[0],b[1]-a[1])}return L?Math.abs(A)/L:0};
+  const faces=[];for(const k of['col','wall']){const lp=loops(cseg[k]);lp.polys.forEach(P=>thick(P)<=1500?cols.push({P,k}):faces.push({P:[...P,P[0]],k}));lp.rest.forEach(P=>faces.push({P,k}))}
+  for(let i=cols.length-1;i>=0;i--)if(thick(cols[i].P)>1500){faces.push({P:[...cols[i].P,cols[i].P[0]],k:cols[i].k});cols.splice(i,1)}
   const F=frames.map(f=>{const xs=f.P.map(p=>p[0]),ys=f.P.map(p=>p[1]);return{x0:Math.min(...xs),x1:Math.max(...xs),y0:Math.min(...ys),y1:Math.max(...ys),name:null}});
   const inF=(f,x,y)=>x>=f.x0&&x<=f.x1&&y>=f.y0&&y<=f.y1;let noName=0;
   const fname=s=>s.toUpperCase().replace(/\s+/g,'');
@@ -152,10 +196,10 @@ function build(txt){
   // 표시용 이름: 층-부재명-순번(위→아래, 왼→오)
   const grp={};members.forEach(m=>(grp[m.floor+'|'+m.mark]=grp[m.floor+'|'+m.mark]||[]).push(m));
   Object.values(grp).forEach(a=>{a.sort((p,q)=>(q.my-p.my)||(p.mx-q.mx));a.forEach((m,i)=>m.name=`${m.floor}-${m.mark}-${String(i+1).padStart(2,'0')}`)});
-  ends(members,cols,R);
+  ends(members,cols,faces,R);
   const all=[...members.flatMap(m=>m.P),...Fn.flatMap(f=>[[f.x0,f.y0],[f.x1,f.y1]])];
   const box=all.length?{x0:Math.min(...all.map(p=>p[0])),x1:Math.max(...all.map(p=>p[0])),y0:Math.min(...all.map(p=>p[1])),y1:Math.max(...all.map(p=>p[1]))}:{x0:0,x1:1000,y0:0,y1:1000};
-  return{members,frames:Fn,ftx,bg,solids:cols,R,box};
+  return{members,frames:Fn,ftx,bg,solids:cols,faces,R,box};
 }
 /* 재업로드 시 상태 이어받기: 같은 층·부재명, 중점 100 mm 이내 */
 function carry(N){const map={};N.members.forEach(n=>{if(state[n.id])return;
@@ -202,8 +246,9 @@ function draw(){
   const frT=M.ftx.map(t=>txt(t,'#9fb3ab')).join('');
   const mm=M.members.map((m,i)=>`<path data-i="${i}" d="${d(m.P)}"${m.type==='temp'?' stroke-dasharray="6 4"':''}/>`).join('');
   const lb=M.members.map(m=>txt({x:m.mx,y:m.my,h:260,r:0,s:m.name},'#e4eee9','lbl')).join('');
+  const fcs=(M.faces||[]).map(c=>`<path d="${d(c.P)}" fill="none" stroke="${c.k==='wall'?'#5d7690':'#5f716a'}" vector-effect="non-scaling-stroke"/>`).join('');
   const sol=(M.solids||[]).map(c=>`<path d="${d(c.P)}Z" fill="${c.k==='wall'?'#2b3a4a':'#33413c'}" stroke="${c.k==='wall'?'#5d7690':'#5f716a'}" vector-effect="non-scaling-stroke"/>`).join('');
-  svg.innerHTML=`<g stroke-width="1">${sol}</g><g fill="none" stroke="#2f3d39" stroke-width="1" vector-effect="non-scaling-stroke"><path d="${bgP}" vector-effect="non-scaling-stroke"/>${o}</g>${bgT}<g fill="none" stroke="#3f5a52" stroke-dasharray="8 6">${fr.replace(/<rect /g,'<rect vector-effect="non-scaling-stroke" ')}</g>${frT}<rect id="box" fill="rgba(230,245,200,.12)" stroke="#e6f5c8" vector-effect="non-scaling-stroke" display="none"/><g id="mg" fill="none" stroke-linecap="round">${mm.replace(/<path /g,'<path vector-effect="non-scaling-stroke" ')}</g><g style="paint-order:stroke" stroke="#0e1714" stroke-width="60">${lb}</g>`;
+  svg.innerHTML=`<g stroke-width="1">${sol}${fcs}</g><g fill="none" stroke="#2f3d39" stroke-width="1" vector-effect="non-scaling-stroke"><path d="${bgP}" vector-effect="non-scaling-stroke"/>${o}</g>${bgT}<g fill="none" stroke="#3f5a52" stroke-dasharray="8 6">${fr.replace(/<rect /g,'<rect vector-effect="non-scaling-stroke" ')}</g>${frT}<rect id="box" fill="rgba(230,245,200,.12)" stroke="#e6f5c8" vector-effect="non-scaling-stroke" display="none"/><g id="mg" fill="none" stroke-linecap="round">${mm.replace(/<path /g,'<path vector-effect="non-scaling-stroke" ')}</g><g style="paint-order:stroke" stroke="#0e1714" stroke-width="60">${lb}</g>`;
   paint();
 }
 function paint(){
