@@ -187,10 +187,11 @@ function build(txt){
     members.push({...m,mark,floor,raw,sz:szp,szFrom:szp?'도면':null,id:`${floor}|${mark}|${Math.round(m.mx/10)*10}|${Math.round(m.my/10)*10}|${Math.round((((m.ang%180)+180)%180))%180}` /* 교차하는 가설 브레이스처럼 중점이 같은 경우 방향으로 구분 */});
   });
   // 같은 부재명의 사이즈를 빈 곳에 적용, 불일치 점검
-  const byMark={};members.forEach(m=>{if(m.sz)(byMark[m.mark]=byMark[m.mark]||new Set()).add(m.sz.label)});
-  for(const[k,v]of Object.entries(byMark))if(v.size>1)R.conflict.push(`${k}: ${[...v].join(' / ')}`);
-  members.forEach(m=>{if(m.sz)return;const v=byMark[m.mark];
-    if(v&&v.size===1){const ref=members.find(x=>x.mark===m.mark&&x.sz);m.sz=ref.sz;m.szFrom='같은 부재명';R.fromMark.push(m.mark)}
+  /* 같은 층·같은 부재명끼리만 사이즈를 비교·공유 (층이 다르면 같은 부재명이라도 사이즈가 다를 수 있음) */
+  const FK=m=>m.floor+'|'+m.mark,byMark={};members.forEach(m=>{if(m.sz)(byMark[FK(m)]=byMark[FK(m)]||new Set()).add(m.sz.label)});
+  for(const[k,v]of Object.entries(byMark))if(v.size>1)R.conflict.push(`${k.replace('|',' ')}: ${[...v].join(' / ')}`);
+  members.forEach(m=>{if(m.sz)return;const v=byMark[FK(m)];
+    if(v&&v.size===1){const ref=members.find(x=>FK(x)===FK(m)&&x.sz);m.sz=ref.sz;m.szFrom='같은 부재명';R.fromMark.push(`${m.floor} ${m.mark}`)}
     else if(!m.raw)R.noSize.push(`${m.floor} ${m.mark} (${Math.round(m.mx)}, ${Math.round(m.my)})`)});
   R.fromMark=[...new Set(R.fromMark)];
   // 표시용 이름: 층-부재명-순번(위→아래, 왼→오)
@@ -352,7 +353,7 @@ function report(N,name){const R=N.R,mp=carry(N),ids=new Set(N.members.map(m=>m.i
   const row=(l,a,bad,cnt)=>`<div class="rrow ${bad?(cnt?'bad':'ok'):''}"><span>${l}</span><span class="num">${cnt}</span></div>${cnt&&a?`<details><summary>${l} 목록</summary><ul>${a.slice(0,40).map(x=>`<li>${esc(x)}</li>`).join('')}${a.length>40?`<li>외 ${a.length-40}건</li>`:''}</ul></details>`:''}`;
   $('#rep').innerHTML=`<div class="small">${esc(name)} · 층 프레임 ${N.frames.length}개(${N.frames.map(f=>esc(f.name)).join(', ')||'없음'})</div>`+
   row('연결된 부재',null,false,N.members.length)+row('부재명 없는 선 (제외됨)',R.noMark,true,R.noMark.length)+row('보에 연결 안 된 부재명',R.loneMark,true,R.loneMark.length)+
-  row('사이즈 없는 부재',R.noSize,true,R.noSize.length)+row('해석 못한 사이즈',R.bad,true,R.bad.length)+row('같은 부재명인데 사이즈가 다름',R.conflict,true,R.conflict.length)+
+  row('사이즈 없는 부재',R.noSize,true,R.noSize.length)+row('해석 못한 사이즈',R.bad,true,R.bad.length)+row('같은 층·같은 부재명인데 사이즈가 다름',R.conflict,true,R.conflict.length)+
   row('보에 연결 안 된 사이즈',R.loneSize,true,R.loneSize.length)+row('접합부를 못 찾은 단부 (길이 보정 없음)',R.free,true,R.free.length)+row('지지 보 사이즈가 없어 웹 공제 못한 단부',R.noTw,true,R.noTw.length)+row('서로 관통하는 선 (지지점마다 끊어야 함)',R.cross,true,R.cross.length)+
   row('같은 부재명에서 사이즈를 가져온 부재명',R.fromMark,false,R.fromMark.length)+
   row('층 프레임 밖 부재 (미지정)',R.out,true,R.out.length)+row('이름 없는 층 프레임',null,true,R.noName)+row('읽지 않은 객체 경고',R.warn,true,R.warn.length)+
