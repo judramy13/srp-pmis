@@ -32,6 +32,9 @@ function entities(txt){
 const gv=(e,c)=>{const f=e.p.find(q=>q[0]===c);return f?f[1].trim():undefined};
 const gn=(e,c)=>{const v=gv(e,c);return v===undefined?0:parseFloat(v)};
 const uni=s=>s.replace(/\\U\+([0-9A-Fa-f]{4})/g,(_,h)=>String.fromCharCode(parseInt(h,16)));
+/* 문자 정리: %%U(밑줄) 등 CAD 제어코드 제거, MTEXT 서식 제거 */
+const clean=s=>uni(s).replace(/%%[uUoOkK]/g,'').replace(/%%[cC]/g,'Ø').replace(/%%[dD]/g,'°').replace(/%%[pP]/g,'±')
+  .replace(/\\P/g,' ').replace(/\\[A-Za-z][^;\\{}]*;/g,'').replace(/\\[LlOoKk~]/g,'').replace(/[{}]/g,'').replace(/\s+/g,' ').trim();
 function polyLen(P){let s=0;for(let i=1;i<P.length;i++)s+=Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]);return s}
 function polyMid(P,len){let h=len/2;for(let i=1;i<P.length;i++){const d=Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]);if(h<=d){const r=d?h/d:0;return[P[i-1][0]+(P[i][0]-P[i-1][0])*r,P[i-1][1]+(P[i][1]-P[i-1][1])*r]}h-=d}return P[0]}
 function segD(x,y,P){let b=Infinity;for(let k=1;k<P.length;k++){const[a,c]=[P[k-1],P[k]],dx=c[0]-a[0],dy=c[1]-a[1],L2=dx*dx+dy*dy||1,t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/L2));b=Math.min(b,Math.hypot(x-a[0]-t*dx,y-a[1]-t*dy))}return b}
@@ -95,10 +98,12 @@ function build(txt){
     const t=e.t;let g=null;
     if(t==='LINE')g={k:'l',P:[[gn(e,10),gn(e,20)],[gn(e,11),gn(e,21)]],cl:false};
     else if(t==='LWPOLYLINE'){const P=[];for(const[c,v]of e.p){if(c===10)P.push([parseFloat(v),0]);else if(c===20&&P.length)P[P.length-1][1]=parseFloat(v)}g={k:'l',P,cl:(gn(e,70)&1)===1}}
-    else if(t==='TEXT'){const al=gn(e,72)||gn(e,73);g={k:'t',x:al?gn(e,11):gn(e,10),y:al?gn(e,21):gn(e,20),h:gn(e,40)||250,r:gn(e,50),s:uni(gv(e,1)||'').trim()}}
+    else if(t==='TEXT'){const al=gn(e,72)||gn(e,73);g={k:'t',x:al?gn(e,11):gn(e,10),y:al?gn(e,21):gn(e,20),h:gn(e,40)||250,r:gn(e,50),s:clean(gv(e,1)||'')}}
+    else if(t==='MTEXT'){const raw=e.p.filter(q=>q[0]===3).map(q=>q[1]).join('')+(gv(e,1)||''),dx=gv(e,11)!==undefined?gn(e,11):null;
+      g={k:'t',x:gn(e,10),y:gn(e,20),h:gn(e,40)||250,r:dx!==null?Math.atan2(gn(e,21),dx)*180/Math.PI:gn(e,50)*180/Math.PI,s:clean(raw)}}
     else if(t==='CIRCLE')g={k:'c',x:gn(e,10),y:gn(e,20),r:gn(e,40)};
     else if(t==='ARC')g={k:'a',x:gn(e,10),y:gn(e,20),r:gn(e,40),a1:gn(e,50),a2:gn(e,51)};
-    else{if(ly!=='SB-BG')warn.push(`${ly} 레이어의 ${t} 객체는 읽지 않습니다${t==='INSERT'?' (블록 분해 필요)':t==='MTEXT'?' (TEXT로 변경)':''}`);continue}
+    else{if(ly!=='SB-BG')warn.push(`${ly} 레이어의 ${t} 객체는 읽지 않습니다${t==='INSERT'?' (블록 분해 필요)':''}`);continue}
     if(ly==='SB-BG')bg.push(g);
     else if(ly==='SB-COL'){bg.push(g);if(g.k==='l'&&(g.cl||g.P.length>3))cols.push(g.P)}
     else if(ly==='SB-FRAME'){if(g.k==='t')ftx.push(g);else if(g.k==='l'&&(g.cl||g.P.length>4))frames.push(g)}
@@ -109,7 +114,14 @@ function build(txt){
   }
   const F=frames.map(f=>{const xs=f.P.map(p=>p[0]),ys=f.P.map(p=>p[1]);return{x0:Math.min(...xs),x1:Math.max(...xs),y0:Math.min(...ys),y1:Math.max(...ys),name:null}});
   const inF=(f,x,y)=>x>=f.x0&&x<=f.x1&&y>=f.y0&&y<=f.y1;let noName=0;
-  for(const f of F){const t=ftx.find(t=>inF(f,t.x,t.y));if(t)f.name=t.s;else noName++}
+  const fname=s=>s.toUpperCase().replace(/\s+/g,'');
+  const usedT=new Set();
+  for(const f of F){const i=ftx.findIndex((t,k)=>!usedT.has(k)&&inF(f,t.x,t.y));if(i>=0){f.name=fname(ftx[i].s);usedT.add(i)}}
+  /* 사각형 안에 이름이 없으면 바깥 가까운 이름(도면 아래 제목 등)을 씀: 사각형 큰 변의 30% 이내 */
+  for(const f of F){if(f.name)continue;let bi=-1,bd=Infinity;
+    ftx.forEach((t,k)=>{if(usedT.has(k))return;const dx=Math.max(f.x0-t.x,0,t.x-f.x1),dy=Math.max(f.y0-t.y,0,t.y-f.y1),dd=Math.hypot(dx,dy);if(dd<bd){bd=dd;bi=k}});
+    if(bi>=0&&bd<=0.3*Math.max(f.x1-f.x0,f.y1-f.y0)){f.name=fname(ftx[bi].s);usedT.add(bi)}else noName++}
+  if(!F.length&&ftx.length)warn.push('SB-FRAME 레이어에 닫힌 폴리선(사각형)이 없습니다. 층 영역은 RECTANG 등 닫힌 폴리선으로 그려야 합니다.');
   const Fn=F.filter(f=>f.name).sort((a,b)=>flOrd(a.name)-flOrd(b.name));
   const A=assign(mk,mem),B=assign(sz,mem);
   const R={free:[],noTw:[],cross:[],noMark:[],loneMark:[],loneSize:[],noSize:[],fromMark:[],conflict:[],bad:[],out:[],noName,warn:[...new Set(warn)]};
@@ -203,8 +215,13 @@ const toW=(cx,cy)=>{const r=svg.getBoundingClientRect();return[vb.x+(cx-r.left)/
 function boxShow(a,b){const R=$('#box');if(!R)return;if(!a){R.setAttribute('display','none');return}
   R.setAttribute('x',Math.min(a[0],b[0]));R.setAttribute('y',Math.min(a[1],b[1]));R.setAttribute('width',Math.abs(a[0]-b[0]));R.setAttribute('height',Math.abs(a[1]-b[1]));R.setAttribute('display','inline')}
 function selIn(x0,y0,x1,y1){M.members.forEach((m,i)=>{if(vis(m)&&m.mx>=x0&&m.mx<=x1&&-m.my>=y0&&-m.my<=y1)selS.add(i)});paint();sheet()}
-svg.addEventListener('pointerdown',e=>{svg.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);pinch=null;
-  if(pts.size===1){down=[e.clientX,e.clientY,0];boxS=mode==='multi'&&boxOn?toW(e.clientX,e.clientY):null}else{down=null;boxS=null;boxShow(null)}});
+/* 마우스: 왼쪽 끌기 = 범위 선택, 가운데·오른쪽 끌기 = 이동(CAD 방식) / 터치: 한 손가락 이동, '범위 끌어 선택'을 켜면 범위 선택 */
+svg.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button===1)e.preventDefault();
+  svg.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);pinch=null;
+  const mouse=e.pointerType==='mouse',boxStart=mouse?e.button===0:boxOn;
+  if(pts.size===1){down=[e.clientX,e.clientY,0];boxS=boxStart?toW(e.clientX,e.clientY):null}else{down=null;boxS=null;boxShow(null)}});
+svg.addEventListener('contextmenu',e=>e.preventDefault());
+svg.addEventListener('auxclick',e=>e.preventDefault());
 svg.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;const pr=pts.get(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);const r=svg.getBoundingClientRect();
   if(pts.size===1&&boxS){if(down)down[2]+=Math.abs(e.clientX-pr[0])+Math.abs(e.clientY-pr[1]);boxShow(boxS,toW(e.clientX,e.clientY));return}
   if(pts.size===1){const dx=e.clientX-pr[0],dy=e.clientY-pr[1];vb.x-=dx*vb.w/r.width;vb.y-=dy*vb.h/r.height;setVB();if(down)down[2]+=Math.abs(dx)+Math.abs(dy)}
@@ -365,7 +382,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   else if(b.dataset.fl){goFloor(b.dataset.fl);$('.cv').scrollIntoView({behavior:'smooth',block:'center'})}
   else if(b.dataset.s!==undefined)setMany(+b.dataset.s);
   else if(b.id==='cls'||b.id==='clr'){selS=new Set();paint();sheet()}
-  else if(b.id==='boxb'){boxOn=!boxOn;b.setAttribute('aria-pressed',boxOn);svg.classList.toggle('boxm',boxOn)}
+  else if(b.id==='boxb'){boxOn=!boxOn;b.setAttribute('aria-pressed',boxOn)}
   else if(b.id==='allv'){selIn(vb.x,vb.y,vb.x+vb.w,vb.y+vb.h)}
   else if(b.id==='undo')undo();
   else if(b.id==='zi')zoom(1.4);else if(b.id==='zo')zoom(1/1.4);else if(b.id==='zf')goFloor(curFloor);

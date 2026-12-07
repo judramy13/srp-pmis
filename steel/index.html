@@ -103,6 +103,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .tools{right:10px;top:10px;flex-direction:column}.tools button{width:40px;padding:0;font-size:18px}
 .legend{position:absolute;left:10px;bottom:10px;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:#cfdad5;background:rgba(14,23,20,.88);padding:6px 10px;border-radius:8px}
 .legend span{display:flex;align-items:center;gap:6px}
+@media (hover:hover) and (pointer:fine){#boxb{display:none}}
 .hint{position:absolute;right:10px;bottom:10px;font-size:12px;color:#8fa19a;background:rgba(14,23,20,.88);padding:6px 10px;border-radius:8px;max-width:340px}
 #nodxf{position:absolute;left:16px;right:16px;top:45%;text-align:center;color:#cfdad5;margin:0;font-size:15px}
 </style>
@@ -114,7 +115,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
     <div class="ov selb"><button id="boxb" aria-pressed="false">범위 끌어 선택</button><button id="allv">화면 안 전체</button></div>
     <div class="ov tools"><button id="zi" aria-label="확대">+</button><button id="zo" aria-label="축소">−</button><button id="zf" aria-label="화면 맞춤">⤢</button></div>
     <div class="legend"><span><i class="dot" style="background:#5f6d68"></i>미시공</span><span><i class="dot" style="background:#ffb627"></i>시공 완료</span><span><i class="dot" style="background:#4ade95"></i>승인 완료</span><span>- - 가설</span></div>
-    <div class="hint">탭하면 선택에 추가, 다시 탭하면 해제 · 휠·두 손가락으로 확대 · 끌어서 이동</div>
+    <div class="hint">클릭: 선택 추가·해제 · 왼쪽 끌기: 범위 선택 · 가운데/오른쪽 끌기: 이동 · 휠: 확대</div>
   </div>
 
 <style>
@@ -239,6 +240,6 @@ const topObs=new ResizeObserver(fitTop);topObs.observe(top);
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="../pmis/js/config.js?v=3.12"></script>
-<script src="steel.js?v=1.1"></script>
+<script src="steel.js?v=1.2"></script>
 </body>
 </html>
