@@ -8,7 +8,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%232563eb'/%3E%3Cpath d='M8 29V14l9-4v19M19 29V7l10 4v18' fill='white'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="css/style.css?v=3.13">
+<link rel="stylesheet" href="css/style.css?v=3.14">
 </head>
 <body>
 
@@ -49,6 +49,7 @@
     <button class="nav-item" data-view="RFI" data-menu="RFI"><span class="ico" data-icon="question"></span>RFI 기술질의<span class="nav-count" id="cntRFI"></span></button>
     <button class="nav-item" data-view="FCR" data-menu="FCR"><span class="ico" data-icon="swap"></span>FCR 설계변경<span class="nav-count" id="cntFCR"></span></button>
     <button class="nav-item" data-view="DWG" data-menu="DWG"><span class="ico" data-icon="layers"></span>도면배포현황<span class="nav-count" id="cntDWG"></span></button>
+    <button class="nav-item" data-view="contacts" data-super hidden><span class="ico" data-icon="users"></span>협력사 연락처</button>
     <button class="nav-item" data-view="users" data-admin hidden><span class="ico" data-icon="users"></span>사용자 관리</button>
     <button class="nav-item" data-view="groups" data-admin hidden><span class="ico" data-icon="shield"></span>그룹·권한 관리</button>
     <button class="nav-item" data-view="settings"><span class="ico" data-icon="gear"></span>설정</button>
@@ -124,6 +125,24 @@
           <select id="uGroup"><option value="">그룹 전체</option></select>
           <input id="uSearch" class="text-input sm" placeholder="이름·회사·이메일 검색"></div></div>
         <div id="usersTable"></div>
+      </section>
+    </div>
+
+    <!-- 협력사 연락처 (도면배포용 · 최고관리자 전용) -->
+    <div id="contactsView" hidden>
+      <div class="page-heading"><div><div class="eyebrow">DRAWING CONTACTS</div><h1>협력사 연락처</h1>
+        <p>도면을 받을 협력사 담당자 목록입니다. PMIS 가입은 필요 없습니다. [DWG] 메일의 받는 사람·참조에 여기 등록된 주소가 있으면 그 회사가 수령 대상이 되고, 담당자마다 [수령확인] 버튼 메일이 갑니다. 최고관리자만 볼 수 있습니다.</p></div></div>
+      <section class="content-panel">
+        <div class="filterbar"><div class="filters">
+          <select id="cCompany"><option value="">회사 전체</option></select>
+          <input id="cSearch" class="text-input sm" placeholder="회사·이름·이메일 검색"></div>
+          <span class="hint" id="cSummary"></span></div>
+        <div id="contactsTable"></div>
+        <details class="bulk-box"><summary>엑셀에서 여러 명 한 번에 붙여넣기</summary>
+          <p class="hint">엑셀에서 <b>회사 · 이름 · 이메일 · 전화 · 비고</b> 순서의 칸을 복사해 붙여넣으세요. 이미 있는 이메일은 내용만 고칩니다.</p>
+          <textarea id="cBulk" rows="6" placeholder="골조사&#9;김골조&#9;kim@frame.co.kr&#9;010-1234-5678&#9;현장대리인"></textarea>
+          <button class="btn primary sm" id="cBulkBtn" type="button">미리보기 후 추가</button>
+          <div id="cBulkPreview"></div></details>
       </section>
     </div>
 
@@ -234,7 +253,7 @@
 <div class="toast" id="toast" role="status"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="js/config.js?v=3.13"></script>
-<script src="js/app.js?v=3.13"></script>
+<script src="js/config.js?v=3.14"></script>
+<script src="js/app.js?v=3.14"></script>
 </body>
 </html>

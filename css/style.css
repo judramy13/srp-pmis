@@ -432,3 +432,15 @@ dialog::backdrop{background:#1e34565c;backdrop-filter:blur(4px)}
 
 /* v3.13 설정 */
 .panel-title{margin:0 0 14px;font-size:17px;color:#182b4b}
+
+/* v3.14 협력사 연락처 */
+.contact-grid tr.inactive td input{color:#9aa8bd}
+.bulk-box{margin:14px 18px 18px;border:1px dashed #c9d6e8;border-radius:10px;padding:10px 14px}
+.bulk-box summary{cursor:pointer;font-weight:600;color:#2f63c4}
+.bulk-box textarea{width:100%;box-sizing:border-box;margin:8px 0;font-family:inherit;font-size:14px;border:1px solid #d6e0ee;border-radius:8px;padding:8px}
+.remind-box{margin-top:16px;padding-top:12px;border-top:1px solid #eef2f8}
+.contact-grid{width:100%;min-width:760px;table-layout:fixed}
+.bulk-box .user-grid{min-width:0}
+.contact-grid .cell{min-width:0;width:100%;box-sizing:border-box}
+.contact-grid th:nth-child(1){width:18%}.contact-grid th:nth-child(2){width:13%}.contact-grid th:nth-child(3){width:24%}
+.contact-grid th:nth-child(4){width:14%}.contact-grid th:nth-child(5){width:17%}.contact-grid th:nth-child(6){width:6%}.contact-grid th:nth-child(7){width:8%}

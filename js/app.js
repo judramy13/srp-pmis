@@ -39,7 +39,7 @@ window.PMIS_VERSION = '3.0';
   const SOON_DAYS = 7;         // '임박' 표시 기준 (회신기한 7일 이내)
   const ACTION_COLOR = { 설계회신: 'teal', 감리회신: 'purple', 협력사배포: 'green', 발주처의견: 'orange', 보완요청: 'red', 원청의견: 'blue' };
   const ROLES = { user: '일반사용자', admin: '관리자', super: '최고관리자' };
-  const VIEW_LABEL = { groups: '그룹·권한 관리', all: '전체 현황', RFI: 'RFI 기술질의', FCR: 'FCR 설계변경', DWG: '도면배포현황', users: '사용자 관리', settings: '설정', help: '사용법' };
+  const VIEW_LABEL = { groups: '그룹·권한 관리', all: '전체 현황', RFI: 'RFI 기술질의', FCR: 'FCR 설계변경', DWG: '도면배포현황', users: '사용자 관리', settings: '설정', help: '사용법', contacts: '협력사 연락처' };
 
   const ICONS = {
     building: '<svg viewBox="0 0 36 36" fill="none"><path d="M3 31h30" stroke="white" stroke-width="2.2" stroke-linecap="round"/><path d="M6 30V13l11-5v22M18 30V4l12 5v21" fill="#fff"/><path d="M21 12h5M21 17h5M21 22h5M9 17h5M9 22h5" stroke="#2563eb" stroke-width="1.6"/></svg>',
@@ -63,7 +63,7 @@ window.PMIS_VERSION = '3.0';
   /* ============================== 상태 ============================== */
   const S = {
     me: null, menus: [], dir: new Map(), docs: [], replies: [], dwg: [], resp: {},
-    view: 'all', tab: 'all', disc: '', zone: '', sort: 'sent', mine: false, overdue: false, q: '', page: 1, dwgMode: 'list',
+    view: 'all', contacts: [], tab: 'all', disc: '', zone: '', sort: 'sent', mine: false, overdue: false, q: '', page: 1, dwgMode: 'list',
     current: null, booted: false, booting: false, editing: null,
   };
 
@@ -232,12 +232,13 @@ window.PMIS_VERSION = '3.0';
 
   function applyProfile(me) {
     S.me = me;
-    S.menus = me.role === 'super' ? ['RFI', 'FCR', 'DWG'] : (me.menu_perms || DEFAULT_MENUS[me.group_type] || []);
+    S.menus = me.role === 'super' ? ['RFI', 'FCR', 'DWG'] : (me.menu_perms || DEFAULT_MENUS[me.group_type] || []).filter((m) => m !== 'DWG');   // 도면배포 = 최고관리자 전용
     $('#meName').textContent = me.name;
     $('#meGroup').textContent = `${me.company_name} · ${GROUPS[me.group_type]} · ${ROLES[me.role] || '일반사용자'}`;
     $('#roleBadge').textContent = me.role === 'user' ? `${GROUPS[me.group_type]} · 일반사용자` : ROLES[me.role];
     $$('.nav-item[data-menu]').forEach((b) => { b.hidden = !b.dataset.menu.split(',').some(can); });
     $$('[data-admin]').forEach((el) => { el.hidden = !['admin', 'super'].includes(me.role); });
+    $$('[data-super]').forEach((el) => { el.hidden = me.role !== 'super'; });
   }
 
   async function boot(session) {
@@ -268,8 +269,10 @@ window.PMIS_VERSION = '3.0';
       can('DWG') ? db.from('drawing_transmittals').select('*, drawing_items(*), drawing_recipients(*)').order('distributed_at', { ascending: false }).limit(2000)
         : Promise.resolve({ data: [] }),
       db.from('document_responses').select('*').order('company_name'),
+      isSuper() ? db.from('dwg_contacts').select('*').order('company_name').order('name') : Promise.resolve({ data: [] }),
     ];
-    const [docs, dir, reps, dwg, resp] = await Promise.all(jobs);
+    const [docs, dir, reps, dwg, resp, cts] = await Promise.all(jobs);
+    S.contacts = cts.data || [];
     if (docs.error) toast(friendlyError(docs.error), true);
     if (dwg.error) toast(friendlyError(dwg.error), true);
     S.docs = docs.data || [];
@@ -366,7 +369,7 @@ window.PMIS_VERSION = '3.0';
   }
 
   function render() {
-    if (['users', 'settings', 'groups', 'help'].includes(S.view)) return;
+    if (['users', 'settings', 'groups', 'help', 'contacts'].includes(S.view)) return;
     renderCounts(); renderKpi(); renderTabs(); renderFilters(); renderTable();
   }
 
@@ -534,7 +537,8 @@ window.PMIS_VERSION = '3.0';
     S.view = view; S.tab = 'all'; S.page = 1; S.disc = ''; S.zone = '';
     $$('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
     $('#viewLabel').textContent = VIEW_LABEL[view];
-    $('#listView').hidden = ['users', 'settings', 'groups', 'help'].includes(view);
+    $('#listView').hidden = ['users', 'settings', 'groups', 'help', 'contacts'].includes(view);
+    $('#contactsView').hidden = view !== 'contacts';
     $('#helpView').hidden = view !== 'help';
     $('#groupsView').hidden = view !== 'groups';
     $('#usersView').hidden = view !== 'users';
@@ -543,7 +547,7 @@ window.PMIS_VERSION = '3.0';
       all: ['RFI / FCR TRACKER', '서리풀 북측 RFI · FCR 현황', '사내 결재 후 공식 발송된 메일과 관계사 회신이 자동으로 적재됩니다.'],
       RFI: ['RFI TRACKER', 'RFI 기술질의서', '포스코 발송 → 설계사 회신 → 종결 · 회신기한 미기재 시 발송일+7일'],
       FCR: ['FCR TRACKER', 'FCR 설계변경요청서', '포스코 발송 → 감리 승인 → 협력사 배포'],
-      DWG: ['DRAWING TRANSMITTAL', '도면배포현황', '제목에 [DWG] 가 들어간 배포 메일이 발송일 순으로 쌓입니다. 첨부한 "도면배포이력" 엑셀로 도면목록이 자동 정리되고, 협력사는 회신하거나 [수령확인]을 누르면 회사 단위로 수령 처리됩니다.'],
+      DWG: ['DRAWING TRANSMITTAL', '도면배포현황', '제목에 [DWG] 가 들어간 배포 메일이 발송일 순으로 쌓입니다. 첨부한 "도면배포이력" 엑셀로 도면목록이 자동 정리되고, 협력사는 PMIS 가입 없이 메일 속 [수령확인] 버튼이나 회신으로 회사 단위 수령 처리됩니다. 최고관리자 전용 메뉴입니다.'],
     };
     if (titles[view]) {
       $('.page-heading .eyebrow').textContent = titles[view][0];
@@ -555,6 +559,7 @@ window.PMIS_VERSION = '3.0';
     if (view === 'groups') loadGroupsView();
     if (view === 'settings') renderSettings();
     if (view === 'help') renderHelp();
+    if (view === 'contacts') loadContacts();
     render();
   }
 
@@ -1241,6 +1246,13 @@ window.PMIS_VERSION = '3.0';
         ${isAdmin() ? '<button class="btn danger sm" data-act="delete">삭제</button>' : ''}</div></div>` : ''}`;
   }
 
+  // 도면배포 협력사 담당자 고르기 (PMIS 계정이 아닌 연락처 목록)
+  function contactPicker(selected = []) {
+    const byCo = S.contacts.filter((c) => c.is_active).reduce((m, c) => ((m[c.company_name] ||= []).push(c), m), {});
+    return `<div class="pick">${Object.entries(byCo).map(([co, cs]) => `<div class="pick-group">${esc(co)}</div>${
+      cs.map((c) => `<label><input type="checkbox" name="dwgct" value="${c.id}" data-co="${esc(co)}" ${selected.includes(c.id) ? 'checked' : ''}>${esc(c.name || '(이름 없음)')} · ${esc(c.email)}</label>`).join('')}`).join('')
+      || '<span class="hint">등록된 협력사 연락처가 없습니다. 먼저 [협력사 연락처] 메뉴에서 등록하세요.</span>'}</div>`;
+  }
   function partnerPicker(selected = [], name = 'dist') {
     const partners = activeUsers().filter(receiverUser);
     const byCo = partners.reduce((m, u) => ((m[u.company_name] ||= []).push(u), m), {});
@@ -1454,13 +1466,13 @@ window.PMIS_VERSION = '3.0';
   function rcptPopHtml(t, note) {
     const rs = [...(t.drawing_recipients || [])].sort((a, b) => (!!b.received_at - !!a.received_at) || a.company_name.localeCompare(b.company_name, 'ko'));
     const st = rcptStat(t);
-    const person = (id) => { const u = S.dir.get(id); return u ? u.name : ''; };
+    const person = (id, r) => r?.received_name || (S.dir.get(id)?.name || '');
     return `<div class="pop-head"><b>${esc(t.dist_number)}</b><span>수령 ${st.done}/${st.total}</span></div>
       <div class="pop-title">${esc(t.title)}</div>
       ${note ? `<div class="pop-note">이 도면 비고: ${esc(note)}</div>` : ''}
       <div class="pop-list">${rs.map((r) => `<div class="pop-row ${r.received_at ? 'ok' : 'wait'}">
           <span class="pop-av">${esc(r.company_name.replace(/^\(?주\)?\s*|^㈜\s*/, '').slice(0, 1))}</span>
-          <span class="pop-co">${esc(r.company_name)}${r.received_at && r.received_by ? `<small>${esc(person(r.received_by))}${r.received_via ? ` · ${VIA_LABEL[r.received_via] || ''}` : ''}</small>` : ''}</span>
+          <span class="pop-co">${esc(r.company_name)}${r.received_at && (r.received_by || r.received_name) ? `<small>${esc(person(r.received_by, r))}${r.received_via ? ` · ${VIA_LABEL[r.received_via] || ''}` : ''}</small>` : ''}</span>
           <span class="pop-st">${r.received_at ? `✓ ${fmt(r.received_at, false).slice(5)}` : '대기'}</span></div>`).join('') || '<div class="hint">배포 협력사가 없습니다.</div>'}</div>`;
   }
   const rcptPop = document.createElement('div'); rcptPop.className = 'rcpt-pop'; rcptPop.hidden = true; document.body.appendChild(rcptPop);
@@ -1595,13 +1607,23 @@ window.PMIS_VERSION = '3.0';
     const mine = myRcpt(t);
     $('#tab-reply').innerHTML = `${(t.drawing_recipients || []).map((r) => `<div class="rcpt-row">
         ${r.received_at ? '<span class="status st-Closed">수령</span>' : '<span class="status st-Issued">대기</span>'}
-        <b>${esc(r.company_name)}</b>${r.received_by ? `<span class="hint">${esc(userName(r.received_by))}</span>` : ''}
+        <b>${esc(r.company_name)}</b>${r.received_name || r.received_by ? `<span class="hint">${esc(r.received_name || userName(r.received_by))}</span>` : ''}
+        ${!r.received_at ? `<span class="hint">${esc(S.contacts.filter((c) => c.is_active && c.company_name === r.company_name).map((c) => c.name || c.email).join(', ') || '연락처 없음')}</span>` : ''}
         <small>${r.received_at ? `${fmt(r.received_at)}${r.received_via ? ` · ${{ WEB: 'PMIS 버튼', EMAIL: '메일 회신', MAIL_LINK: '메일 속 수령확인 버튼' }[r.received_via] || ''}` : ''}` : ''}</small>
         ${r.note ? `<div class="rcpt-note">${esc(r.note)}</div>` : ''}</div>`).join('') || '<p class="hint">배포 협력사가 없습니다.</p>'}
       ${canReceive() && mine && !mine.received_at ? `<form id="rcptForm" class="form-grid one" style="margin-top:18px">
         <label>수령 의견 (선택)<textarea name="note" placeholder="예: 수령했습니다. 현장 반영 예정"></textarea></label>
         <button class="btn primary" type="submit">수령확인</button>
-        <p class="hint">배포 메일에 회신(전체회신)해도 자동으로 수령확인됩니다.</p></form>` : ''}`;
+        <p class="hint">배포 메일에 회신(전체회신)해도 자동으로 수령확인됩니다.</p></form>` : ''}
+      ${isSuper() && (t.drawing_recipients || []).some((r) => !r.received_at) ? `<div class="remind-box"><button class="btn sm primary-line" id="remindBtn" type="button">미수령 ${(t.drawing_recipients || []).filter((r) => !r.received_at).length}곳에 수령확인 메일 다시 보내기</button>
+        <p class="hint">[협력사 연락처]에 등록된 해당 회사 담당자 전원에게 [수령확인] 버튼 메일이 갑니다.</p></div>` : ''}`;
+    $('#remindBtn')?.addEventListener('click', async (e) => {
+      if (!confirm('수령하지 않은 협력사 담당자에게 수령확인 요청 메일을 다시 보낼까요?')) return;
+      e.target.disabled = true;
+      const j = await notifyServer({ transmittal_id: t.id, event: 'remind' });
+      if (j) toast(`수령확인 요청 메일 ${j.recipients ?? 0}통을 보냈습니다.`);
+      e.target.disabled = false;
+    });
     $('#rcptForm')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const { error } = await db.rpc('confirm_drawing_receipt', { p_transmittal: t.id, p_note: e.target.note.value });
@@ -1706,7 +1728,7 @@ window.PMIS_VERSION = '3.0';
     $('#formSubmit').textContent = t ? '저장' : '배포 등록';
     const lines = (t?.drawing_items || []).map((i) => [i.drawing_no, i.drawing_title || '', i.discipline || '', i.note || ''].join(' | ')).join('\n');
     const companies = (t?.drawing_recipients || []).map((r) => r.company_name);
-    const selected = activeUsers().filter((u) => receiverUser(u) && companies.includes(u.company_name)).map((u) => u.id);
+    const selected = S.contacts.filter((c) => c.is_active && companies.includes(c.company_name)).map((c) => c.id);
     const day = t ? kstDayOf(t.distributed_at) : kstDate();
     $('#formBody').innerHTML = `<div class="form-grid">
       <label>배포일 (메일 발송일)<input name="distributed_at" type="date" class="text-input" required value="${esc(day)}"></label>
@@ -1718,7 +1740,8 @@ window.PMIS_VERSION = '3.0';
         <textarea name="drawings" placeholder="S21-006 | 1층 구조평면도 | 구조 | 슬래브 개구부 변경&#10;S21-007 | 2층 구조평면도 | 구조">${esc(lines)}</textarea></div>
       <label class="full">사내 SharePoint 경로 (도면 원본 보관 위치)<input name="sharepoint_ref" class="text-input" value="${esc(t?.sharepoint_ref || '')}"></label>
       <label class="full">비고<textarea name="note">${esc(t?.note || '')}</textarea></label>
-      <div class="full"><p class="info-label">배포 협력사 (선택한 담당자의 회사가 수령 대상)</p>${partnerPicker(selected, 'dwgusr')}</div>
+      <div class="full"><p class="info-label">배포 협력사 <span class="hint">선택한 담당자의 회사가 수령 대상 · 목록은 [협력사 연락처] 메뉴에서 관리</span></p>${contactPicker(selected)}
+        <label class="check-label" style="margin-top:8px"><input type="checkbox" id="dwgMailChk" checked>새로 추가된 협력사 담당자에게 [수령확인] 요청 메일 보내기</label></div>
       ${t ? '<p class="hint full">이미 수령확인된 협력사 기록은 유지됩니다. 협력사를 해제하면 해당 회사 수령 기록이 삭제됩니다.</p>' : '<p class="hint full">평소에는 제목에 [DWG] 를 넣은 메일(참조: ' + esc(CFG.INBOUND_ADDRESS) + ')로 자동 등록됩니다.</p>'}</div>`;
     const dayIn = $('#formBody [name=distributed_at]'); const noIn = $('#formBody [name=dist_number]');
     if (!t) dayIn.addEventListener('change', () => { if (dayIn.value) noIn.value = nextDistNumber(dayIn.value); });
@@ -1804,7 +1827,7 @@ window.PMIS_VERSION = '3.0';
   async function saveDwg() {
     const { t } = S.editing; const f = $('#formBody');
     const items = parseDrawingLines(fv('drawings'));
-    const picked = $$('input[name=dwgusr]:checked', f);
+    const picked = $$('input[name=dwgct]:checked', f);
     const companies = [...new Set(picked.map((i) => i.dataset.co))];
     const day = fv('distributed_at');
     if (!day) throw new Error('배포일을 입력하세요.');
@@ -1814,7 +1837,7 @@ window.PMIS_VERSION = '3.0';
       distributed_at: keepTime ? t.distributed_at : new Date(`${day}T09:00:00+09:00`).toISOString(),
       related_docs: [...new Set((fv('related_docs') || '').split(/[,\s]+/).map((x) => x.trim()).filter(Boolean))],
       sharepoint_ref: fv('sharepoint_ref') || null, note: fv('note') || null,
-      assigned_users: [...new Set([t ? t.created_by : S.me.id, ...(t?.assigned_users || []), ...picked.map((i) => i.value)].filter(Boolean))],
+      assigned_users: [...new Set([t ? t.created_by : S.me.id, ...(t?.assigned_users || [])].filter(Boolean))],
       ...(items.length
         ? { list_status: 'DONE', list_note: null, list_source: S.editing.listSource || (t && t.list_status === 'DONE' && t.list_source) || '직접 입력' }
         : { list_status: t && t.list_status === 'PENDING' ? 'PENDING' : 'NOFILE', list_note: '도면목록이 비어 있습니다.' }),
@@ -1847,7 +1870,8 @@ window.PMIS_VERSION = '3.0';
     }
     if (newCompanies.length) {
       const ids = picked.filter((i) => newCompanies.includes(i.dataset.co)).map((i) => i.value);
-      notifyServer({ transmittal_id: id, event: t ? 'redistribute' : 'distribute', recipient_ids: ids });
+      if ($('#dwgMailChk')?.checked) notifyServer({ transmittal_id: id, event: t ? 'redistribute' : 'distribute', contact_ids: ids })
+        .then((j) => { if (j) toast(`수령확인 요청 메일 ${j.recipients ?? 0}통을 보냈습니다.`); });
     }
     $('#formDialog').close(); toast(t ? '저장되었습니다.' : '배포 등록되었습니다.');
     await loadAll(); openDwg(id);
@@ -1886,7 +1910,7 @@ window.PMIS_VERSION = '3.0';
       <td><select name="group_type" ${dis}>${Object.entries(GROUPS).map(([k, v]) => `<option value="${k}" ${k === u.group_type ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
       <td>${roleCell}</td>
       <td><input class="cell" name="phone_number" value="${esc(u.phone_number || '')}" ${dis} placeholder="010-"></td>
-      ${['RFI', 'FCR', 'DWG'].map((m) => `<td class="c"><input type="checkbox" name="menu" value="${m}" ${menus.includes(m) ? 'checked' : ''} ${ed && u.role !== 'super' ? '' : 'disabled'}></td>`).join('')}
+      ${['RFI', 'FCR'].map((m) => `<td class="c"><input type="checkbox" name="menu" value="${m}" ${menus.includes(m) ? 'checked' : ''} ${ed && u.role !== 'super' ? '' : 'disabled'}></td>`).join('')}
       <td class="c"><input type="checkbox" name="notify_email" ${u.notify_email ? 'checked' : ''} ${dis}></td>
       <td class="c"><input type="checkbox" name="is_active" ${u.is_active ? 'checked' : ''} ${ed && !self && u.role !== 'super' ? '' : 'disabled'}></td>
       <td class="status-cell">${AUTH_STATUS[u.id] ? `<span class="tag green" title="마지막 로그인 ${fmt(AUTH_STATUS[u.id])}">사용중</span>`
@@ -1904,7 +1928,7 @@ window.PMIS_VERSION = '3.0';
       <td><select name="group_type">${Object.entries(GROUPS).map(([k, v]) => `<option value="${k}" ${k === g ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
       <td><select name="role" ${isSuper() ? '' : 'disabled'}><option value="user">일반사용자</option><option value="admin">관리자</option></select></td>
       <td><input class="cell" name="phone_number" placeholder="010-"></td>
-      ${['RFI', 'FCR', 'DWG'].map((m) => `<td class="c"><input type="checkbox" name="menu" value="${m}" ${(DEFAULT_MENUS[g] || []).includes(m) ? 'checked' : ''}></td>`).join('')}
+      ${['RFI', 'FCR'].map((m) => `<td class="c"><input type="checkbox" name="menu" value="${m}" ${(DEFAULT_MENUS[g] || []).includes(m) ? 'checked' : ''}></td>`).join('')}
       <td class="c"><input type="checkbox" name="notify_email" checked></td>
       <td class="c"><input type="checkbox" name="is_active" checked></td>
       <td colspan="2"><button class="btn primary sm" data-add>추가</button></td></tr>`;
@@ -1915,7 +1939,7 @@ window.PMIS_VERSION = '3.0';
     const list = USERS.filter((u) => (!g || u.group_type === g) && (!q || `${u.name} ${u.company_name} ${u.email}`.toLowerCase().includes(q)));
     $('#usersTable').innerHTML = `<div class="user-grid-wrap"><table class="user-grid"><thead><tr>
       <th>이름</th><th>이메일</th><th>회사</th><th>그룹</th><th>권한등급</th><th>휴대전화</th>
-      ${['RFI', 'FCR', 'DWG'].map((m) => `<th class="c">${MENU_SHORT[m]}</th>`).join('')}
+      ${['RFI', 'FCR'].map((m) => `<th class="c">${MENU_SHORT[m]}</th>`).join('')}
       <th class="c">메일알림</th><th class="c">활성</th><th>초대·사용</th><th class="c">삭제</th></tr></thead>
       <tbody>${list.map(userRow).join('')}${newRow()}</tbody></table></div>
       <p class="hint pad-x">칸을 고치면 바로 저장됩니다. 그룹을 바꾸면 메뉴 권한이 그룹 기본값으로 바뀝니다. 그룹별 권한은 [그룹·권한 관리]에서 정합니다. 관리자 지정은 최고관리자만 할 수 있습니다.</p>`;
@@ -2015,10 +2039,10 @@ window.PMIS_VERSION = '3.0';
       <td><input class="cell num" name="sort" type="number" value="${g.sort}"></td>
       <td><input class="cell" name="name" value="${esc(g.name)}" required></td>
       <td><select name="color" class="color-${g.color}">${opt(COLORS, g.color)}</select></td>
-      ${['RFI', 'FCR', 'DWG'].map((m) => chk('menu', m, (g.default_menus || []).includes(m))).join('')}
+      ${['RFI', 'FCR'].map((m) => chk('menu', m, (g.default_menus || []).includes(m))).join('')}
       <td><select name="rfi_scope">${opt(RFI_SCOPE, g.rfi_scope)}</select></td>
-      <td><select name="dwg_scope">${opt(DWG_SCOPE, g.dwg_scope)}</select></td>
-      ${chk('can_receive_dwg', '', g.can_receive_dwg)}
+      <td hidden><select name="dwg_scope">${opt(DWG_SCOPE, g.dwg_scope)}</select></td>
+      <td hidden><input type="checkbox" name="can_receive_dwg" ${g.can_receive_dwg ? 'checked' : ''}></td>
       <td class="c">${n}명</td>
       <td class="c"><button class="btn sm" data-apply ${n ? '' : 'disabled'} title="이 그룹 사용자들의 메뉴 권한을 기본 메뉴로 덮어씀">적용</button></td>
       <td class="c"><button class="btn danger sm" data-gdel ${n ? 'disabled title="소속 사용자가 있어 삭제할 수 없습니다"' : ''}>삭제</button></td></tr>`;
@@ -2029,19 +2053,19 @@ window.PMIS_VERSION = '3.0';
       <td><input class="cell num" name="sort" type="number" value="${(Object.values(GRP).reduce((m, g) => Math.max(m, g.sort), 0) || 0) + 10}"></td>
       <td><input class="cell" name="name" placeholder="새 그룹명 (예: BIM 수행사)"></td>
       <td><select name="color">${opt(COLORS, 'gray')}</select></td>
-      ${['RFI', 'FCR', 'DWG'].map((m) => chk('menu', m, m === 'FCR')).join('')}
+      ${['RFI', 'FCR'].map((m) => chk('menu', m, m === 'FCR')).join('')}
       <td><select name="rfi_scope">${opt(RFI_SCOPE, 'assigned')}</select></td>
-      <td><select name="dwg_scope">${opt(DWG_SCOPE, 'company')}</select></td>
-      ${chk('can_receive_dwg', '', false)}
+      <td hidden><select name="dwg_scope">${opt(DWG_SCOPE, 'company')}</select></td>
+      <td hidden><input type="checkbox" name="can_receive_dwg"></td>
       <td colspan="3" class="c"><button class="btn primary sm" data-gadd>그룹 추가</button></td></tr>`;
   }
 
   function renderGroups() {
     $('#groupsTable').innerHTML = `<div class="user-grid-wrap"><table class="user-grid group-grid"><thead>
-      <tr><th rowspan="2">순서</th><th rowspan="2">그룹명</th><th rowspan="2">색상</th><th colspan="3" class="c grp-h">기본 메뉴</th>
-        <th rowspan="2">RFI 열람</th><th rowspan="2">도면배포 열람</th><th rowspan="2" class="c">도면<br>수령확인</th>
+      <tr><th rowspan="2">순서</th><th rowspan="2">그룹명</th><th rowspan="2">색상</th><th colspan="2" class="c grp-h">기본 메뉴</th>
+        <th rowspan="2">RFI 열람</th>
         <th rowspan="2" class="c">인원</th><th rowspan="2" class="c">메뉴<br>일괄적용</th><th rowspan="2" class="c">삭제</th></tr>
-      <tr><th class="c">RFI</th><th class="c">FCR</th><th class="c">도면배포</th></tr>
+      <tr><th class="c">RFI</th><th class="c">FCR</th></tr>
       </thead><tbody>${Object.values(GRP).map(groupRow).join('')}${newGroupRow()}</tbody></table></div>`;
   }
 
@@ -2092,6 +2116,99 @@ window.PMIS_VERSION = '3.0';
       if (error) return toast(/foreign key/i.test(error.message) ? '소속 사용자가 있어 삭제할 수 없습니다.' : friendlyError(error), true);
       toast('삭제했습니다.'); loadGroupsView();
     }
+  });
+
+  /* ============================== 협력사 연락처 (도면배포용 · 최고관리자 전용) ============================== */
+  const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+  async function loadContacts() {
+    const { data, error } = await db.from('dwg_contacts').select('*').order('company_name').order('name');
+    if (error) return toast(friendlyError(error), true);
+    S.contacts = data || [];
+    if (S.view === 'contacts') renderContacts();
+  }
+  function contactRow(c) {
+    return `<tr data-id="${c.id}" class="${c.is_active ? '' : 'inactive'}">
+      <td><input class="cell" name="company_name" value="${esc(c.company_name)}" list="coList" required></td>
+      <td><input class="cell" name="name" value="${esc(c.name || '')}"></td>
+      <td><input class="cell" name="email" type="email" value="${esc(c.email)}" required></td>
+      <td><input class="cell" name="phone" value="${esc(c.phone || '')}"></td>
+      <td><input class="cell" name="note" value="${esc(c.note || '')}"></td>
+      <td class="c"><input type="checkbox" name="is_active" ${c.is_active ? 'checked' : ''}></td>
+      <td class="c"><button class="btn danger sm" data-cdel>삭제</button></td></tr>`;
+  }
+  function renderContacts() {
+    const q = ($('#cSearch').value || '').trim().toLowerCase(); const co = $('#cCompany').value;
+    const cos = [...new Set(S.contacts.map((c) => c.company_name))].sort((a, b) => a.localeCompare(b, 'ko'));
+    $('#cCompany').innerHTML = `<option value="">회사 전체</option>${cos.map((x) => `<option ${x === co ? 'selected' : ''}>${esc(x)}</option>`).join('')}`;
+    const list = S.contacts.filter((c) => (!co || c.company_name === co) && (!q || `${c.company_name} ${c.name} ${c.email} ${c.phone || ''} ${c.note || ''}`.toLowerCase().includes(q)));
+    $('#cSummary').textContent = `회사 ${cos.length}곳 · 담당자 ${S.contacts.filter((c) => c.is_active).length}명${S.contacts.some((c) => !c.is_active) ? ` (사용 안 함 ${S.contacts.filter((c) => !c.is_active).length}명)` : ''}`;
+    $('#contactsTable').innerHTML = `<datalist id="coList">${cos.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
+      <div class="user-grid-wrap"><table class="user-grid contact-grid"><thead><tr><th>회사 <span class="hint">(정확히 같게)</span></th><th>이름</th><th>이메일</th><th>전화</th><th>비고</th><th class="c">사용</th><th class="c">삭제</th></tr></thead>
+      <tbody>${list.map(contactRow).join('')}
+      <tr class="new-row" id="newContactRow"><td><input class="cell" name="company_name" list="coList" placeholder="회사명"></td><td><input class="cell" name="name" placeholder="이름"></td>
+        <td><input class="cell" name="email" type="email" placeholder="이메일"></td><td><input class="cell" name="phone" placeholder="전화"></td><td><input class="cell" name="note" placeholder="비고"></td>
+        <td colspan="2" class="c"><button class="btn primary sm" data-cadd>추가</button></td></tr></tbody></table></div>
+      <p class="hint pad-x">칸을 고치면 바로 저장됩니다. 퇴사·교체된 담당자는 삭제 대신 [사용]을 끄면 기록은 남고 메일은 가지 않습니다.</p>`;
+  }
+  const contactVals = (tr) => {
+    const v = (n) => tr.querySelector(`[name=${n}]`);
+    return { company_name: v('company_name').value.trim(), name: v('name').value.trim(), email: v('email').value.trim().toLowerCase(),
+      phone: v('phone').value.trim() || null, note: v('note').value.trim() || null, ...(v('is_active') ? { is_active: v('is_active').checked } : {}) };
+  };
+  const contactErr = (e) => (/duplicate|unique|23505/i.test(e?.message || '') ? '이미 등록된 이메일입니다.' : friendlyError(e));
+  $('#contactsTable').addEventListener('change', async (e) => {
+    const tr = e.target.closest('tr[data-id]'); if (!tr) return;
+    const row = contactVals(tr);
+    if (!row.company_name || !EMAIL_RE.test(row.email)) { toast('회사명과 올바른 이메일을 입력하세요.', true); return loadContacts(); }
+    const { error } = await db.from('dwg_contacts').update(row).eq('id', tr.dataset.id);
+    if (error) { toast(contactErr(error), true); return loadContacts(); }
+    toast('저장했습니다.'); loadContacts();
+  });
+  $('#contactsTable').addEventListener('click', async (e) => {
+    if (e.target.closest('[data-cadd]')) {
+      const row = contactVals($('#newContactRow'));
+      if (!row.company_name || !EMAIL_RE.test(row.email)) return toast('회사명과 올바른 이메일을 입력하세요.', true);
+      const { error } = await db.from('dwg_contacts').insert(row);
+      if (error) return toast(contactErr(error), true);
+      toast(`${row.company_name} ${row.name} 추가했습니다.`); return loadContacts();
+    }
+    const d = e.target.closest('[data-cdel]');
+    if (d) {
+      const tr = d.closest('tr'); const c = S.contacts.find((x) => x.id === tr.dataset.id);
+      if (!confirm(`${c.company_name} ${c.name || c.email} 연락처를 삭제할까요?\n지난 수령 기록의 이름은 남습니다. 되돌릴 수 없습니다.`)) return;
+      const { error } = await db.from('dwg_contacts').delete().eq('id', c.id);
+      if (error) return toast(friendlyError(error), true);
+      toast('삭제했습니다.'); loadContacts();
+    }
+  });
+  $('#cSearch').addEventListener('input', debounce(renderContacts, 200));
+  $('#cCompany').addEventListener('change', renderContacts);
+  // 엑셀 붙여넣기 일괄 추가 (회사 · 이름 · 이메일 · 전화 · 비고)
+  let bulkRows = [];
+  $('#cBulkBtn').addEventListener('click', () => {
+    const lines = $('#cBulk').value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const seen = new Set();
+    bulkRows = lines.map((l) => { const [company_name = '', name = '', email = '', phone = '', note = ''] = l.split(/\t|\s*\|\s*/).map((x) => x.trim());
+      return { company_name, name, email: email.toLowerCase(), phone: phone || null, note: note || null }; })
+      .map((r) => ({ ...r, ok: !!r.company_name && EMAIL_RE.test(r.email) && !seen.has(r.email) && seen.add(r.email),
+        exists: S.contacts.some((c) => c.email === r.email) }));
+    const good = bulkRows.filter((r) => r.ok);
+    $('#cBulkPreview').innerHTML = !bulkRows.length ? '' : `<table class="user-grid" style="margin-top:10px"><thead><tr><th>회사</th><th>이름</th><th>이메일</th><th>전화</th><th>비고</th><th>처리</th></tr></thead><tbody>
+      ${bulkRows.map((r) => `<tr class="${r.ok ? '' : 'inactive'}"><td>${esc(r.company_name)}</td><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td>${esc(r.phone || '')}</td><td>${esc(r.note || '')}</td>
+        <td>${!r.ok ? '<span class="tag red">제외 (회사·이메일 확인)</span>' : r.exists ? '<span class="tag orange">기존 수정</span>' : '<span class="tag green">새로 추가</span>'}</td></tr>`).join('')}</tbody></table>
+      <button class="btn primary sm" id="cBulkSave" type="button" ${good.length ? '' : 'disabled'} style="margin-top:8px">${good.length}명 저장</button>`;
+  });
+  $('#cBulkPreview').addEventListener('click', async (e) => {
+    if (!e.target.closest('#cBulkSave')) return;
+    e.target.disabled = true; let ok = 0; let fail = 0;
+    for (const r of bulkRows.filter((x) => x.ok)) {
+      const { ok: _o, exists, ...row } = r;
+      const old = S.contacts.find((c) => c.email === row.email);
+      const { error } = old ? await db.from('dwg_contacts').update(row).eq('id', old.id) : await db.from('dwg_contacts').insert(row);
+      if (error) fail += 1; else ok += 1;
+    }
+    toast(`${ok}명 저장${fail ? `, ${fail}명 실패` : ''}했습니다.`, !!fail);
+    $('#cBulk').value = ''; $('#cBulkPreview').innerHTML = ''; bulkRows = []; loadContacts();
   });
 
   /* ============================== 사용법 (권한별로 보이는 내용이 다름) ============================== */
@@ -2154,31 +2271,35 @@ window.PMIS_VERSION = '3.0';
           <h4>${who('관리자')} 관리</h4>${adminDoc('FCR')}` : ''}`));
     }
     if (can('DWG')) {
-      parts.push(sec('도면배포현황', `
-        ${canReceive() && !adm ? `<h4>${who('협력사')} 수령확인 (회사에서 한 분만 하면 됩니다)</h4><ol>
-          <li><b>가장 쉬운 방법</b>: PMIS 알림 메일의 초록색 <b>[수령확인]</b> 버튼 → 열린 화면에서 한 번 더 [수령확인]. 로그인하지 않아도 됩니다.</li>
-          <li>또는 도면 배포 메일에 <b>[전체회신]</b>으로 "수령했습니다"라고 보내도 됩니다. (참조 ${IN} 유지)</li>
-          <li>또는 PMIS에서 배포건을 열고 [수령확인]을 누릅니다.</li>
-          <li>같은 회사 누가 하든 <b>회사 전체가 수령</b>한 것으로 기록됩니다.</li></ol>` : ''}
-        <h4>${who('모두')} 보는 방법</h4><ul>
-          <li>[배포 목록]: 배포건이 최근 배포순으로 보입니다. "수령 2/3"에 마우스를 올리면 어느 회사가 받았는지 보입니다.</li>
-          <li>[도면별 이력]: 도면마다 언제 몇 번 배포됐는지 표로 보입니다. ●색: 초록=모두 수령, 주황=일부 수령, 파랑=수령 전.</li>
-          <li>[엑셀로 내려받기]로 도면별 이력·배포 목록을 엑셀로 받을 수 있습니다.</li>
-          <li>도면 파일은 배포 메일의 대용량첨부로 받습니다. 대용량첨부 링크는 기간이 지나면 만료되니 미리 내려받아 두세요.</li></ul>
-        ${adm ? `<h4>${who('관리자')} 배포 방법</h4><ol>
+      parts.push(sec('도면배포현황 (최고관리자 전용)', `
+        <p>도면배포현황과 협력사 연락처 메뉴는 <b>최고관리자에게만</b> 보입니다. 협력사는 PMIS에 가입하지 않고, 메일만으로 수령확인합니다.</p>
+        <h4>${who('준비')} 협력사 연락처 등록</h4><ul>
+          <li>[협력사 연락처] 메뉴에 도면 받을 담당자의 <b>회사 · 이름 · 이메일</b>을 등록합니다. 엑셀에서 여러 명을 한 번에 붙여넣을 수도 있습니다.</li>
+          <li>수령확인은 <b>회사 단위</b>입니다. 같은 회사 담당자는 회사명을 정확히 같게 적어주세요.</li>
+          <li>퇴사·교체된 담당자는 [사용]을 끄면 메일이 가지 않습니다.</li></ul>
+        <h4>${who('배포')} 메일로 배포하기</h4><ol>
           <li>메일 제목 아무 곳에 <b>[DWG]</b> 를 넣습니다. 예: <code>[DWG] 지하층 구조도면 개정 배포</code> → 배포번호 <b>DWG-YYMMDD-01</b> 자동</li>
-          <li>받는 사람에 협력사, <b>참조에 ${IN}</b> 를 넣습니다.</li>
-          <li><b>"도면배포이력" 엑셀</b>(이번에 보내는 도면만 적은 것)을 <b>일반첨부</b>, 도면 파일은 대용량첨부로 보냅니다.
+          <li>받는 사람에 협력사 담당자(연락처에 등록된 주소), <b>참조에 ${IN}</b> 를 넣습니다.</li>
+          <li><b>"도면배포이력" 엑셀</b>(이번에 보내는 도면만)을 일반첨부, 도면 파일은 대용량첨부로 보냅니다.
             <button class="btn sm" id="helpTplBtn" type="button">도면배포이력 양식 내려받기</button></li>
-          <li>관리자가 PMIS에 접속하면 엑셀을 읽어 도면목록이 <b>자동 정리</b>됩니다. 엑셀이 없거나 못 읽으면 [도면목록 확인 필요] 탭에 모이니, 열어서 엑셀을 고르거나 직접 입력하세요.</li>
-          <li><b>추가 배포</b>: 같은 메일을 다른 협력사에게 전달(FW, 참조 ${IN} 유지)하면 그 회사가 수령 대상에 추가됩니다.</li>
-          <li>메일로 못 보낸 건은 [배포 등록]으로 직접 등록할 수 있습니다.</li></ol>` : ''}`));
+          <li>PMIS가 배포건을 만들고, 받는 사람 중 연락처에 있는 회사를 수령 대상으로 넣은 뒤, 담당자마다 <b>[수령확인] 버튼 메일</b>을 보냅니다.</li>
+          <li>PMIS에 접속하면 엑셀을 읽어 도면목록이 자동 정리됩니다. 못 읽으면 [도면목록 확인 필요] 탭에 모입니다.</li>
+          <li><b>추가 배포</b>: 같은 메일을 다른 협력사에 전달(FW, 참조 ${IN} 유지)하면 그 회사가 수령 대상에 추가됩니다.</li>
+          <li>메일로 못 보낸 건은 [배포 등록]으로 직접 등록하고 협력사를 고르면 됩니다.</li></ol>
+        <h4>${who('수령확인')} 협력사 쪽</h4><ul>
+          <li>받은 메일의 초록색 <b>[수령확인]</b> → 열린 화면에서 한 번 더 [수령확인]. 로그인 없이 됩니다.</li>
+          <li>또는 배포 메일에 회신해도 수령으로 기록됩니다. (보낸 사람이 연락처에 등록된 주소여야 합니다)</li>
+          <li>회사에서 한 명만 하면 회사 전체가 수령한 것으로 기록됩니다.</li></ul>
+        <h4>${who('확인')} 수령 현황 보기</h4><ul>
+          <li>[배포 목록]의 "수령 2/3"에 마우스를 올리면 어느 회사가 받았는지 보입니다.</li>
+          <li>배포건 상세 [수령 현황] 탭에서 <b>미수령 업체에 수령확인 메일 다시 보내기</b>를 할 수 있습니다.</li>
+          <li>[도면별 이력]과 [엑셀로 내려받기]로 도면마다 언제 몇 번 배포됐는지 볼 수 있습니다.</li></ul>`));
     }
     if (adm) {
       parts.push(sec('관리자 메뉴', `<ul>
         <li><b>사용자 관리</b>: 맨 아래 줄에 입력하고 [추가]를 누르면 초대 메일이 갑니다. 칸을 고치면 바로 저장됩니다.
-          <br>협력사는 <b>회사명을 정확히 같게</b> 적어야 회사 단위 수령확인이 맞게 됩니다.</li>
-        <li><b>그룹·권한 관리</b>: 그룹마다 기본으로 보이는 메뉴(RFI·FCR·도면배포)와 수령확인 권한을 정합니다.</li>
+</li>
+        <li><b>그룹·권한 관리</b>: 그룹마다 기본으로 보이는 메뉴(RFI·FCR)를 정합니다. 도면배포는 최고관리자 전용이라 여기서 주지 않습니다.</li>
         <li><b>관리자 지정</b>은 최고관리자만, <b>사용자 삭제</b>는 관리자 이상이 할 수 있습니다.</li>
         <li>메일로 등록되지 않았다면: 보낸 사람이 등록 사용자인지, 참조에 ${IN} 가 있었는지, 제목에 [RFI]/[FCR]/[DWG] 또는 문서번호가 있었는지 확인하세요.</li>
         ${isSuper() ? '<li><b>저장공간</b>: 왼쪽 아래 막대를 누르면 사용량(무료 1GB 중)과 큰 문서 순위를 볼 수 있습니다.</li>' : ''}</ul>`));
