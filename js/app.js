@@ -472,7 +472,7 @@ window.PMIS_VERSION = '3.0';
     $('#resultTitle').firstChild.textContent = isDwgView() ? (matrix ? '도면별 배포 이력' : '배포 목록') : '문서 목록';
     $('#resultNote').innerHTML = isDwgView()
       ? `<span class="seg"><button data-mode="list" class="${matrix ? '' : 'on'}">배포 목록</button><button data-mode="matrix" class="${matrix ? 'on' : ''}">도면별 이력</button></span>
-         ${matrix ? '<button class="btn sm" data-export>엑셀로 내려받기</button>' : ''}`
+         <button class="btn sm" data-export title="분출대장 · 배포 상세 이력 · 도면별 이력">엑셀로 내려받기</button>`
       : '행을 눌러 상세 이력을 확인하세요.';
     if (matrix) { $('#pagination').innerHTML = ''; return renderDwgMatrix(list); }
     const slice = pageSlice(list);
@@ -1520,31 +1520,108 @@ window.PMIS_VERSION = '3.0';
         <span>마우스를 올리면 수령 업체가, 누르면 배포건이 열립니다.</span></p>`;
   }
 
+  // 엑셀 내려받기 (서식 있는 엑셀: ExcelJS)
+  //  1) 분출대장 (갑지·간결)  2) 배포 상세 이력 (협력사·담당자·도면별)  3) 도면별 이력 (●표)
+  const EXCELJS_URL = CFG.EXCELJS_URL || 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+  function loadExcelJS() {
+    if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
+    return new Promise((res, rej) => {
+      const sc = document.createElement('script'); sc.src = EXCELJS_URL;
+      sc.onload = () => res(window.ExcelJS); sc.onerror = () => rej(new Error('엑셀 프로그램을 불러오지 못했습니다. 인터넷 연결을 확인하세요.'));
+      document.head.appendChild(sc);
+    });
+  }
+  const VIA_TEXT = { WEB: 'PMIS', EMAIL: '메일 회신', MAIL_LINK: '메일 버튼' };
+  const ymd = (ts) => (ts ? kstDayOf(ts) : '');
+  // 그 배포에서 회사별로 메일 받은 담당자 (기록이 없던 예전 건은 지금 연락처로)
+  const rcptContacts = (r) => ((r.contacts && r.contacts.length) ? r.contacts
+    : S.contacts.filter((c) => c.is_active && c.company_name === r.company_name).map((c) => ({ id: c.id, name: c.name, email: c.email })));
+
   async function exportDwgExcel(list) {
     toast('엑셀을 만드는 중…');
-    const X = await loadXLSX();
-    const { cols, rows } = drawingMatrix(list);
-    const wb = X.utils.book_new();
-    const head = ['공종', '도면번호', '도면명', '배포 횟수', '최근 배포일', ...cols.map((t) => `${shortDate(t.distributed_at)}\n${t.dist_number}`)];
-    const m = X.utils.aoa_to_sheet([['■ 도면배포 이력 (서리풀 북측)'], [`출력일 ${fmt(new Date())}`], [], head,
-      ...rows.map((r) => { const last = cols.filter((t) => r.hits.has(t.id)).pop();
-        return [r.disc, r.no, r.title, r.hits.size, last ? shortDate(last.distributed_at) : '', ...cols.map((t) => (r.hits.has(t.id) ? '●' : ''))]; })]);
-    m['!cols'] = [{ wch: 10 }, { wch: 14 }, { wch: 40 }, { wch: 9 }, { wch: 11 }, ...cols.map(() => ({ wch: 13 }))];
-    X.utils.book_append_sheet(wb, m, '도면별 이력');
+    const ExcelJS = await loadExcelJS();
+    const wb = new ExcelJS.Workbook(); wb.creator = 'srp-pmis'; wb.created = new Date();
+    const NAVY = 'FF203864'; const LINE = { style: 'thin', color: { argb: 'FF8EA0BC' } };
+    const box = { top: LINE, left: LINE, bottom: LINE, right: LINE };
+    const head = (row) => row.eachCell((c) => {
+      c.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 }; c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: NAVY } }; c.border = box;
+    });
+    const body = (row, center = []) => row.eachCell({ includeEmpty: true }, (c, i) => {
+      c.border = box; c.alignment = { vertical: 'middle', wrapText: true, horizontal: center.includes(i) ? 'center' : 'left' }; c.font = { size: 10 };
+    });
     const sorted = [...list].sort((a, b) => new Date(a.distributed_at) - new Date(b.distributed_at));
-    const l = X.utils.aoa_to_sheet([['배포번호', '배포일', '제목', '도면 매수', '배포 협력사', '수령 현황', '도면목록 출처'],
-      ...sorted.map((t) => [t.dist_number, fmt(t.distributed_at), t.title, (t.drawing_items || []).length,
-        (t.drawing_recipients || []).map((r) => r.company_name).join(', '),
-        (t.drawing_recipients || []).map((r) => `${r.company_name} ${r.received_at ? `수령 ${fmt(r.received_at)}` : '미수령'}`).join(' / '),
-        t.list_source || LIST_LABEL[t.list_status] || ''])]);
-    l['!cols'] = [{ wch: 15 }, { wch: 17 }, { wch: 40 }, { wch: 9 }, { wch: 28 }, { wch: 50 }, { wch: 24 }];
-    X.utils.book_append_sheet(wb, l, '배포 목록');
-    const d = X.utils.aoa_to_sheet([['배포번호', '배포일', '공종', '도면번호', '도면명', '비고'],
-      ...sorted.flatMap((t) => (t.drawing_items || []).map((i) => [t.dist_number, fmt(t.distributed_at, false), i.discipline || '', i.drawing_no, i.drawing_title || '', i.note || '']))]);
-    d['!cols'] = [{ wch: 15 }, { wch: 11 }, { wch: 10 }, { wch: 14 }, { wch: 40 }, { wch: 30 }];
-    X.utils.book_append_sheet(wb, d, '배포 도면 전체');
-    X.writeFile(wb, `도면배포이력_${kstDate()}.xlsx`);
+    const discsOf = (t) => [...new Set((t.drawing_items || []).map((i) => i.discipline).filter(Boolean))].join(', ');
+    const revsOf = (t) => [...new Set((t.drawing_items || []).map((i) => i.revision).filter(Boolean))].join(', ');
+
+    /* ---------- 1. 분출대장 (갑지) ---------- */
+    const ws = wb.addWorksheet('분출대장', { views: [{ state: 'frozen', ySplit: 6 }], pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+    ws.columns = [6, 13, 16, 16, 18, 9, 34, 12, 14, 28, 12, 26].map((w) => ({ width: w }));
+    ws.mergeCells('A1:L1'); const t1 = ws.getCell('A1');
+    t1.value = '서리풀 북측부지 설계도서 분출대장'; t1.font = { bold: true, size: 20 }; t1.alignment = { horizontal: 'center', vertical: 'middle' }; ws.getRow(1).height = 40;
+    const info = [['배포 방식', '전자메일 (출력도서 미배포)'], ['분출 담당', '설계팀']];
+    info.forEach(([k, v], i) => {
+      const r = 2 + i; ws.mergeCells(`A${r}:B${r}`); ws.mergeCells(`C${r}:E${r}`);
+      const kc = ws.getCell(`A${r}`); kc.value = k; kc.font = { bold: true, size: 11 }; kc.alignment = { horizontal: 'center', vertical: 'middle' };
+      kc.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCE3F0' } };
+      const vc = ws.getCell(`C${r}`); vc.value = v; vc.alignment = { vertical: 'middle' };
+      ['A', 'B', 'C', 'D', 'E'].forEach((col) => { ws.getCell(`${col}${r}`).border = box; });
+      ws.getRow(r).height = 22;
+    });
+    const oc = ws.getCell('L3'); oc.value = `출력일 ${kstDate()}`; oc.alignment = { horizontal: 'right' }; oc.font = { size: 9, color: { argb: 'FF7D8CA1' } };
+    ws.getRow(5).height = 6;
+    const H1 = ['No', '메일\n발송일', '협력사명', '배포 도서 공종', '도면', '파일\n형식', '도면명', '개정번호 Rev.', '수신 담당자', '수신 메일주소', '수령\n확인일', '비고'];
+    head(ws.getRow(6)); ws.getRow(6).values = H1; head(ws.getRow(6)); ws.getRow(6).height = 34;
+    let no = 0;
+    sorted.forEach((t) => {
+      const items = t.drawing_items || [];
+      const rs = [...(t.drawing_recipients || [])].sort((a, b) => a.company_name.localeCompare(b.company_name, 'ko'));
+      (rs.length ? rs : [null]).forEach((r) => {
+        no += 1; const cs = r ? rcptContacts(r) : [];
+        const row = ws.addRow([no, ymd(t.distributed_at), r?.company_name || '-', discsOf(t),
+          items.length ? `${items[0].drawing_no}${items.length > 1 ? ` 외 ${items.length - 1}매` : ''}` : '',
+          '', t.title, revsOf(t), cs.map((c) => c.name || '').filter(Boolean).join(', '), cs.map((c) => c.email).join('\n'),
+          r?.received_at ? ymd(r.received_at) : (r ? '미수령' : ''),
+          [t.dist_number, r?.received_at ? `${r.received_name || userName(r.received_by) || ''}${r.received_via ? `(${VIA_TEXT[r.received_via] || ''})` : ''}` : ''].filter(Boolean).join(' · ')]);
+        body(row, [1, 2, 5, 6, 8, 11]); row.height = Math.max(24, 15 * Math.max(1, cs.length));
+        if (r && !r.received_at) row.getCell(11).font = { size: 10, color: { argb: 'FFC0392B' }, bold: true };
+      });
+    });
+    for (let i = no; i < 3; i += 1) body(ws.addRow([i + 1]), [1]);          // 빈 양식 줄
+
+    /* ---------- 2. 배포 상세 이력 (협력사 · 담당자 · 도면 한 줄씩) ---------- */
+    const wd = wb.addWorksheet('배포 상세 이력', { views: [{ state: 'frozen', ySplit: 1 }] });
+    wd.columns = [15, 12, 16, 12, 26, 10, 14, 34, 9, 12, 12, 11, 24].map((w) => ({ width: w }));
+    wd.addRow(['배포번호', '메일 발송일', '협력사명', '수신 담당자', '수신 메일주소', '공종', '도면번호', '도면명', 'Rev.', '수령 확인일', '수령자', '수령 방법', '배포 제목']);
+    head(wd.getRow(1)); wd.getRow(1).height = 26;
+    sorted.forEach((t) => {
+      const items = (t.drawing_items || []).length ? t.drawing_items : [{}];
+      (t.drawing_recipients || []).forEach((r) => {
+        const cs = rcptContacts(r); (cs.length ? cs : [{}]).forEach((c) => items.forEach((i) => {
+          body(wd.addRow([t.dist_number, ymd(t.distributed_at), r.company_name, c.name || '', c.email || '', i.discipline || '', i.drawing_no || '', i.drawing_title || '',
+            i.revision || '', r.received_at ? ymd(r.received_at) : '미수령', r.received_at ? (r.received_name || userName(r.received_by) || '') : '',
+            r.received_at ? (VIA_TEXT[r.received_via] || '') : '', t.title]), [2, 6, 9, 10, 12]);
+        }));
+      });
+    });
+    wd.autoFilter = { from: 'A1', to: 'M1' };
+
+    /* ---------- 3. 도면별 이력 (행 = 도면, 열 = 배포일, ● = 배포) ---------- */
+    const { cols, rows } = drawingMatrix(list);
+    const wm = wb.addWorksheet('도면별 이력', { views: [{ state: 'frozen', xSplit: 3, ySplit: 1 }] });
+    wm.columns = [{ width: 10 }, { width: 14 }, { width: 36 }, { width: 8 }, { width: 11 }, ...cols.map(() => ({ width: 12 }))];
+    wm.addRow(['공종', '도면번호', '도면명', '배포 횟수', '최근 배포일', ...cols.map((t) => `${shortDate(t.distributed_at)}\n${t.dist_number}`)]);
+    head(wm.getRow(1)); wm.getRow(1).height = 34;
+    rows.forEach((r) => {
+      const last = cols.filter((t) => r.hits.has(t.id)).pop();
+      body(wm.addRow([r.disc, r.no, r.title, r.hits.size, last ? shortDate(last.distributed_at) : '', ...cols.map((t) => (r.hits.has(t.id) ? '●' : ''))]),
+        [1, 4, 5, ...cols.map((_, i) => 6 + i)]);
+    });
+
+    const buf = await wb.xlsx.writeBuffer();
+    saveBlob(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `설계도서_분출대장_${kstDate()}.xlsx`);
   }
+
 
   /* ============================== 도면배포 상세 ============================== */
   async function openDwg(id) { openShell('dwg', id); await refreshDwg(true); }
@@ -1608,7 +1685,7 @@ window.PMIS_VERSION = '3.0';
     $('#tab-reply').innerHTML = `${(t.drawing_recipients || []).map((r) => `<div class="rcpt-row">
         ${r.received_at ? '<span class="status st-Closed">수령</span>' : '<span class="status st-Issued">대기</span>'}
         <b>${esc(r.company_name)}</b>${r.received_name || r.received_by ? `<span class="hint">${esc(r.received_name || userName(r.received_by))}</span>` : ''}
-        ${!r.received_at ? `<span class="hint">${esc(S.contacts.filter((c) => c.is_active && c.company_name === r.company_name).map((c) => c.name || c.email).join(', ') || '연락처 없음')}</span>` : ''}
+        <span class="hint">받은 사람: ${esc(rcptContacts(r).map((c) => c.name || c.email).join(', ') || '연락처 없음')}</span>
         <small>${r.received_at ? `${fmt(r.received_at)}${r.received_via ? ` · ${{ WEB: 'PMIS 버튼', EMAIL: '메일 회신', MAIL_LINK: '메일 속 수령확인 버튼' }[r.received_via] || ''}` : ''}` : ''}</small>
         ${r.note ? `<div class="rcpt-note">${esc(r.note)}</div>` : ''}</div>`).join('') || '<p class="hint">배포 협력사가 없습니다.</p>'}
       ${canReceive() && mine && !mine.received_at ? `<form id="rcptForm" class="form-grid one" style="margin-top:18px">
@@ -1829,6 +1906,8 @@ window.PMIS_VERSION = '3.0';
     const items = parseDrawingLines(fv('drawings'));
     const picked = $$('input[name=dwgct]:checked', f);
     const companies = [...new Set(picked.map((i) => i.dataset.co))];
+    const pickedContacts = (co) => picked.filter((i) => i.dataset.co === co).map((i) => S.contacts.find((c) => c.id === i.value))
+      .filter(Boolean).map((c) => ({ id: c.id, name: c.name || '', email: c.email }));
     const day = fv('distributed_at');
     if (!day) throw new Error('배포일을 입력하세요.');
     const keepTime = t && kstDayOf(t.distributed_at) === day;
@@ -1852,6 +1931,12 @@ window.PMIS_VERSION = '3.0';
       const removed = had.filter((c) => !companies.includes(c));
       newCompanies = companies.filter((c) => !had.includes(c));
       if (removed.length) await db.from('drawing_recipients').delete().eq('transmittal_id', t.id).in('company_name', removed);
+      // 기존 회사: 새로 고른 담당자를 받은 사람 목록에 추가
+      for (const r0 of (t.drawing_recipients || []).filter((x) => companies.includes(x.company_name))) {
+        const have = new Set((r0.contacts || []).map((c) => c.email));
+        const more = pickedContacts(r0.company_name).filter((c) => !have.has(c.email));
+        if (more.length) await db.from('drawing_recipients').update({ contacts: [...(r0.contacts || []), ...more] }).eq('id', r0.id);
+      }
     } else {
       const { data, error } = await db.from('drawing_transmittals').insert({
         ...row, dist_number: nextDistNumber(day), created_by: S.me.id, source_channel: 'WEB',
@@ -1865,7 +1950,7 @@ window.PMIS_VERSION = '3.0';
       if (r.error) throw r.error;
     }
     if (newCompanies.length) {
-      r = await db.from('drawing_recipients').insert(newCompanies.map((c) => ({ transmittal_id: id, company_name: c })));
+      r = await db.from('drawing_recipients').insert(newCompanies.map((c) => ({ transmittal_id: id, company_name: c, contacts: pickedContacts(c) })));
       if (r.error) throw r.error;
     }
     if (newCompanies.length) {
@@ -2293,7 +2378,8 @@ window.PMIS_VERSION = '3.0';
         <h4>${who('확인')} 수령 현황 보기</h4><ul>
           <li>[배포 목록]의 "수령 2/3"에 마우스를 올리면 어느 회사가 받았는지 보입니다.</li>
           <li>배포건 상세 [수령 현황] 탭에서 <b>미수령 업체에 수령확인 메일 다시 보내기</b>를 할 수 있습니다.</li>
-          <li>[도면별 이력]과 [엑셀로 내려받기]로 도면마다 언제 몇 번 배포됐는지 볼 수 있습니다.</li></ul>`));
+          <li>[도면별 이력]에서 도면마다 언제 몇 번 배포됐는지 볼 수 있습니다.</li>
+          <li><b>[엑셀로 내려받기]</b>: ① 분출대장(갑지) ② 배포 상세 이력(협력사·담당자·도면별 한 줄씩, 필터 가능) ③ 도면별 이력, 3개 시트로 받습니다. 지금 걸러 놓은 목록 기준입니다.</li></ul>`));
     }
     if (adm) {
       parts.push(sec('관리자 메뉴', `<ul>
