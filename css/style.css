@@ -429,3 +429,6 @@ dialog::backdrop{background:#1e34565c;backdrop-filter:blur(4px)}
 .help .help-body code{background:#f2f5fa;border:1px solid #e1e8f3;border-radius:5px;padding:1px 6px;font-size:13px}
 .help .help-who{display:inline-block;margin-right:6px;padding:1px 8px;border-radius:9px;background:#eaf1ff;color:#2f63c4;font-size:12px;font-weight:700;vertical-align:1px}
 .help .help-body .btn{margin-left:6px;vertical-align:1px}
+
+/* v3.13 설정 */
+.panel-title{margin:0 0 14px;font-size:17px;color:#182b4b}

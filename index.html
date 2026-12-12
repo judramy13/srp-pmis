@@ -2,64 +2,239 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
-<title>서리풀 북측 현장</title>
-<script>
-/* 예전 메일 링크(#doc=, #dwg=)와 로그인·초대·비밀번호 재설정 링크는 PMIS로 그대로 넘김 */
-if (location.hash.length > 1 || location.search.length > 1) location.replace('/pmis/' + location.search + location.hash);
-</script>
+<title>서리풀 북측 RFI · FCR · 도면배포 PMIS</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%232563eb'/%3E%3Cpath d='M8 29V14l9-4v19M19 29V7l10 4v18' fill='white'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<style>
-:root{color-scheme:light dark;--bg:light-dark(#f3f6fb,#0d1320);--card:light-dark(#fff,#151d2e);--ink:light-dark(#0f1a2e,#e6ecf7);--mut:light-dark(#5b6880,#9aa6bd);--line:light-dark(#dde4ef,#253049)}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.55 "Pretendard Variable",Pretendard,system-ui,sans-serif;display:flex;flex-direction:column}
-main{width:100%;max-width:920px;margin:0 auto;padding:clamp(28px,6vw,72px) 20px 40px;flex:1}
-.brand{display:flex;align-items:center;gap:12px;margin-bottom:clamp(24px,5vw,48px)}
-.brand svg{width:44px;height:44px;flex:none}
-.brand b{display:block;font-size:20px}.brand small{color:var(--mut);font-size:14px}
-h1{font-size:clamp(28px,4.4vw,40px);line-height:1.15;margin:0 0 8px;letter-spacing:-.02em}
-.lead{color:var(--mut);margin:0 0 28px}
-.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-a.card{display:flex;flex-direction:column;gap:14px;padding:26px 24px;border-radius:18px;background:var(--card);border:1px solid var(--line);color:inherit;text-decoration:none;transition:transform .15s,box-shadow .15s;min-height:220px}
-a.card:hover{transform:translateY(-2px);box-shadow:0 12px 30px rgba(15,26,46,.10)}
-a.card:focus-visible{outline:3px solid #2563eb;outline-offset:3px}
-.ic{width:52px;height:52px;border-radius:14px;display:grid;place-items:center}
-.ic svg{width:28px;height:28px}
-.card h2{font-size:22px;margin:0}
-.card p{margin:0;color:var(--mut);font-size:15px}
-.go{margin-top:auto;font-weight:600;font-size:15px}
-.pmis .ic{background:#2563eb}.pmis .go{color:#2563eb}
-.steel .ic{background:#00463c}.steel .go{color:light-dark(#00463c,#7fd8b4)}
-footer{text-align:center;color:var(--mut);font-size:13px;padding:20px}
-@media(max-width:620px){.cards{grid-template-columns:minmax(0,1fr)}a.card{min-height:0}}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
-</style>
+<link rel="stylesheet" href="css/style.css?v=3.13">
 </head>
 <body>
-<main>
-  <div class="brand">
-    <svg viewBox="0 0 36 36"><rect width="36" height="36" rx="9" fill="#2563eb"/><path d="M8 29V14l9-4v19M19 29V7l10 4v18" fill="#fff"/></svg>
-    <span><b>서리풀 북측 현장</b><small>포스코이앤씨 · 서리풀 북측 부지</small></span>
+
+<!-- ============ 로그인 ============ -->
+<section id="authScreen" class="auth-screen" hidden>
+  <div class="auth-card">
+    <div class="brand auth-brand"><span class="brand-mark" data-icon="building"></span>
+      <span><b>서리풀 PMIS</b><small>북측 부지 · RFI · FCR · 도면배포</small></span></div>
+    <form id="loginForm" class="auth-form">
+      <label>이메일<input id="loginEmail" type="email" autocomplete="username" required></label>
+      <label>비밀번호<input id="loginPw" type="password" autocomplete="current-password" minlength="8" required></label>
+      <button class="btn primary block" type="submit">로그인</button>
+      <div class="auth-links" hidden>
+      </div>
+      <p class="auth-note">계정은 관리자가 보낸 초대 메일로만 만들 수 있습니다.<br>계정 요청·비밀번호 분실: 포스코이앤씨 PMIS 관리자에게 문의</p>
+    </form>
+    <form id="newPwForm" class="auth-form" hidden>
+      <p class="auth-note" id="newPwMsg" style="font-size:13px;color:#4a5f80"></p>
+      <label>새 비밀번호<input id="newPw" type="password" minlength="8" autocomplete="new-password" required></label>
+      <label>비밀번호 확인<input id="newPw2" type="password" minlength="8" autocomplete="new-password" required></label>
+      <button class="btn primary block" type="submit" id="newPwBtn">비밀번호 변경</button>
+    </form>
+    <div id="unregistered" class="auth-form" hidden>
+      <p class="auth-note strong">PMIS에 등록되지 않았거나 비활성화된 계정입니다.<br>관리자에게 문의하세요.</p>
+      <button class="btn block" id="logoutUnreg">로그아웃</button>
+    </div>
   </div>
-  <h1>어디로 갈까요?</h1>
-  <p class="lead">두 메뉴 모두 같은 PMIS 계정으로 로그인합니다.</p>
-  <div class="cards">
-    <a class="card pmis" href="/pmis/">
-      <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h7M8 11h7"/></svg></span>
-      <h2>PMIS</h2>
-      <p>RFI 기술질의 · FCR 설계변경 · 도면배포현황</p>
-      <span class="go">PMIS 열기 →</span>
-    </a>
-    <a class="card steel" href="/steel/">
-      <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 19h18M12 5v14M8 5v2M16 5v2M8 17v2M16 17v2"/></svg></span>
-      <h2>철골 보 설치현황</h2>
-      <p>도면에서 부재별 시공·승인 상태와 진행률·물량 확인</p>
-      <span class="go">설치현황 열기 →</span>
-    </a>
+</section>
+
+<!-- ============ 앱 ============ -->
+<div id="app" hidden>
+<aside class="sidebar">
+  <a class="brand" href="#" title="전체 현황으로"><span class="brand-mark" data-icon="building"></span>
+    <span><b>서리풀 PMIS</b><small>NORTH SITE · RFI · FCR</small></span></a>
+  <div class="workspace-label">서리풀 북측 부지</div>
+  <nav aria-label="메인 메뉴">
+    <button class="nav-item active" data-view="all" data-menu="RFI,FCR"><span class="ico" data-icon="grid"></span>전체 현황<span class="nav-count" id="cntAll"></span></button>
+    <button class="nav-item" data-view="RFI" data-menu="RFI"><span class="ico" data-icon="question"></span>RFI 기술질의<span class="nav-count" id="cntRFI"></span></button>
+    <button class="nav-item" data-view="FCR" data-menu="FCR"><span class="ico" data-icon="swap"></span>FCR 설계변경<span class="nav-count" id="cntFCR"></span></button>
+    <button class="nav-item" data-view="DWG" data-menu="DWG"><span class="ico" data-icon="layers"></span>도면배포현황<span class="nav-count" id="cntDWG"></span></button>
+    <button class="nav-item" data-view="users" data-admin hidden><span class="ico" data-icon="users"></span>사용자 관리</button>
+    <button class="nav-item" data-view="groups" data-admin hidden><span class="ico" data-icon="shield"></span>그룹·권한 관리</button>
+    <button class="nav-item" data-view="settings"><span class="ico" data-icon="gear"></span>설정</button>
+    <button class="nav-item" data-view="help"><span class="ico" data-icon="book"></span>사용법</button>
+  </nav>
+  <div class="sidebar-bottom">
+    <button class="usage-mini" id="usageMini" type="button" hidden title="저장공간 사용량 자세히"></button>
+    <span class="status-dot" id="rtDot"></span><span id="meName">-</span>
+    <div id="meGroup">-</div>
+    <button class="logout" id="logoutBtn" type="button">로그아웃</button>
   </div>
-</main>
-<footer>서리풀 북측 부지 · 내부용</footer>
+</aside>
+
+<div class="main-shell">
+  <header class="topbar">
+    <div><span class="breadcrumb">서리풀 북측 / </span><span id="viewLabel">전체 현황</span></div>
+    <div class="topbar-meta"><span class="private-badge"><span class="ico" data-icon="lock"></span><span id="roleBadge">-</span></span><span id="syncTime">동기화 중</span></div>
+  </header>
+
+  <main>
+    <!-- 목록 화면 -->
+    <div id="listView">
+      <div class="page-heading">
+        <div><div class="eyebrow">RFI / FCR TRACKER</div><h1 id="pageTitle">서리풀 북측 RFI · FCR 현황</h1>
+          <p id="pageDesc">사내 결재 후 공식 발송된 메일과 관계사 회신이 자동으로 적재됩니다.</p></div>
+        <div class="heading-actions"><button class="btn primary" id="newDocBtn" type="button"><span class="ico" data-icon="plus"></span><span id="newDocLabel">신규 등록</span></button></div>
+      </div>
+
+      <section class="stats" aria-label="현황 요약">
+        <div><span class="stat-label">등록 문서</span><strong id="kTotal">0<small>건</small></strong><span class="stat-foot" id="kTotalFoot">-</span></div>
+        <div><span class="stat-label">회신 대기 · 진행중</span><strong id="kOpen">0<small>건</small></strong><span class="stat-foot" id="kOpenFoot">-</span></div>
+        <div><span class="stat-label">회신기한 경과</span><strong id="kDue" class="warn">0<small>건</small></strong><span class="stat-foot" id="kDueFoot">-</span></div>
+        <div class="latest-stat"><span class="stat-label">최근 7일 회신 · 이력</span><strong id="kRecent">0<small>건</small></strong><span class="stat-foot" id="kRecentFoot">-</span></div>
+      </section>
+
+      <section class="search-panel">
+        <label class="search-box"><span class="ico" data-icon="search"></span>
+          <input id="searchInput" type="search" placeholder="문서번호, 제목, 도면번호, 내용 검색  예: FCR-2026-008, S-102, 개구부" autocomplete="off"><kbd>/</kbd></label>
+        <div class="search-help" id="quickKeys"><span>빠른 검색</span></div>
+      </section>
+
+      <section class="content-panel">
+        <div class="category-tabs" id="statusTabs"></div>
+        <div class="filterbar">
+          <div class="filters">
+            <select id="fDisc"><option value="">공종 전체</option></select>
+            <select id="fZone"><option value="">구간 전체</option></select>
+            <select id="fSort">
+              <option value="sent" selected>최근 발송순</option>
+              <option value="updated">최근 갱신순</option>
+              <option value="due">회신기한 임박순</option>
+              <option value="days">회신 소요 긴 순</option>
+              <option value="number">문서번호순</option>
+            </select>
+            <label class="check-label" id="fMineWrap"><input type="checkbox" id="fMine"><span>내 지정 건만</span></label>
+            <label class="check-label"><input type="checkbox" id="fOverdue"><span id="fOverdueText">기한 경과만</span></label>
+          </div>
+          <button class="reset-button" id="resetFilters" type="button"><span class="ico" data-icon="reset"></span>초기화</button>
+        </div>
+        <div class="results-line"><h2 id="resultTitle">문서 목록<span id="resultCount">0</span></h2><span id="resultNote">행을 눌러 상세 이력을 확인하세요.</span></div>
+        <div id="tableWrap"></div>
+        <div class="pagination" id="pagination"></div>
+      </section>
+    </div>
+
+    <!-- 사용자 관리 -->
+    <div id="usersView" hidden>
+      <div class="page-heading"><div><div class="eyebrow">ACCESS CONTROL</div><h1>사용자 · 권한 관리</h1>
+        <p>표에서 바로 수정하면 저장됩니다. 등록된 이메일만 로그인·메일 자동등록이 가능합니다. 권한등급: 최고관리자 · 관리자(문서 등록·상태관리·사용자 관리) · 일반사용자(열람·메일 회신)</p></div>
+        <div class="heading-actions"><button class="btn primary" id="addUserBtn" type="button"><span class="ico" data-icon="plus"></span>사용자 추가</button></div></div>
+      <section class="content-panel">
+        <div class="filterbar"><div class="filters">
+          <select id="uGroup"><option value="">그룹 전체</option></select>
+          <input id="uSearch" class="text-input sm" placeholder="이름·회사·이메일 검색"></div></div>
+        <div id="usersTable"></div>
+      </section>
+    </div>
+
+    <!-- 그룹·권한 관리 -->
+    <div id="groupsView" hidden>
+      <div class="page-heading"><div><div class="eyebrow">GROUP PERMISSIONS</div><h1>그룹·권한 관리</h1>
+        <p>참여 그룹을 추가·수정·삭제하고 그룹별 권한을 정합니다. 칸을 고치면 바로 저장되며, 해당 그룹 사용자 모두에게 즉시 적용됩니다.</p></div></div>
+      <section class="content-panel"><div id="groupsTable"></div>
+        <div class="legend">
+          <p><b>기본 메뉴</b> 이 그룹에 새 사용자를 넣을 때 기본으로 체크되는 메뉴. 기존 사용자에게도 적용하려면 [적용]을 누릅니다. (사용자별 조정은 사용자 관리에서)</p>
+          <p><b>RFI 열람</b> 전체 = 모든 RFI / 지정된 건 = 이 그룹이나 본인이 수신·참조된 건 / 같은 회사 지정 건 = 같은 회사 사람이 지정된 건. FCR은 메뉴가 있으면 전체 열람입니다.</p>
+          <p><b>도면배포 열람</b> 전체 = 모든 배포 / 자사 수신 건 = 자기 회사가 배포 대상인 건만.</p>
+          <p><b>등록·상태관리</b> 그룹과 관계없이 <b>관리자 등급 이상</b>이 합니다 (사용자 관리에서 지정). 관리자는 모든 문서를 보고, 메일·웹으로 RFI·FCR·도면배포를 등록하고 상태를 바꿉니다.</p>
+          <p><b>회신</b> 회신은 메일로만 받습니다. 관계사가 전체회신하면 이력에 자동 기록되고 RFI는 [회신완료], FCR은 [감리승인완료]로 바뀝니다.</p>
+          <p><b>도면 수령확인</b> 도면배포 대상 회사가 될 수 있고, 배포 메일 회신이나 [수령확인] 버튼으로 수령 처리합니다.</p>
+        </div></section>
+    </div>
+
+    <!-- 설정 -->
+    <div id="settingsView" hidden>
+      <div class="page-heading"><div><div class="eyebrow">SETTINGS</div><h1>설정</h1>
+        <p>내 정보·알림·비밀번호를 관리합니다. 알림은 noreply@srp-pmis.kr 에서 이메일로만 발송됩니다.</p></div></div>
+      <section class="content-panel pad">
+        <form id="settingsForm" class="form-grid one">
+          <div class="profile-box" id="profileBox"></div>
+          <label class="switch"><input type="checkbox" id="sEmail"><span>이메일 알림 받기 (신규 등록 · 회신 · 배포)</span></label>
+          <label>휴대전화 (연락처)<input id="sPhone" class="text-input" placeholder="010-0000-0000"></label>
+          <div><button class="btn primary" type="submit">알림 설정 저장</button></div>
+        </form>
+      </section>
+      <section class="content-panel pad" style="margin-top:16px">
+        <h3 class="panel-title">비밀번호 변경</h3>
+        <form id="pwForm" class="form-grid one" autocomplete="off">
+          <input type="text" autocomplete="username" id="pwUser" hidden>
+          <label>현재 비밀번호<input id="pwCur" type="password" class="text-input" autocomplete="current-password" required></label>
+          <label>새 비밀번호 <span class="hint">8자 이상</span><input id="pwNew" type="password" class="text-input" autocomplete="new-password" minlength="8" required></label>
+          <label>새 비밀번호 확인<input id="pwNew2" type="password" class="text-input" autocomplete="new-password" minlength="8" required></label>
+          <div><button class="btn primary" type="submit" id="pwBtn">비밀번호 변경</button></div>
+        </form>
+        <p class="hint" style="margin-top:14px">메일 제목 규칙·회신 방법 등은 왼쪽 <b>[사용법]</b> 메뉴를 참고하세요.</p>
+      </section>
+    </div>
+
+    <!-- 사용법 -->
+    <div id="helpView" hidden>
+      <div class="page-heading"><div><div class="eyebrow">GUIDE</div><h1>사용법</h1>
+        <p>내 권한으로 쓸 수 있는 기능만 보입니다. 제목을 누르면 펼쳐집니다.</p></div></div>
+      <section class="content-panel pad help" id="helpBody"></section>
+    </div>
+
+    <footer class="main-footer"><span>서리풀 북측 부지 RFI · FCR · 도면배포 PMIS · srp-pmis.kr</span><span>사내 보안정책 준수 — 외부 발송 승인된 메일·첨부만 보관</span></footer>
+  </main>
+</div>
+</div>
+
+<!-- ============ 상세 ============ -->
+<dialog id="detailDialog" aria-labelledby="dTitle">
+  <div class="detail-header">
+    <div class="detail-head-text">
+      <div class="detail-meta" id="dMeta"></div>
+      <h2 id="dTitle">-</h2>
+    </div>
+    <div class="detail-actions">
+      <select id="dStatus" data-posco hidden aria-label="상태 변경"></select>
+      <button class="icon-button" id="dCopy" title="링크 복사"><span class="ico" data-icon="link"></span></button>
+      <button class="icon-button" id="dClose" title="닫기" autofocus>×</button>
+    </div>
+  </div>
+  <div class="detail-body">
+    <div class="viewer">
+      <div class="viewer-toolbar"><span class="seg" id="dViewSeg" hidden><button data-vmode="pdf">PDF 보기</button><button data-vmode="thread">진행 이력</button></span><span class="toolbar-title" id="dToolbarTitle">진행 이력</span><span id="dFlow" class="flow"></span></div>
+      <div class="pdf-pane" id="dPdf" hidden></div>
+      <div class="thread" id="dThread"></div>
+    </div>
+    <div class="detail-info">
+      <div class="detail-tabs" id="dTabs">
+        <button class="active" data-tab="info" id="tbInfo">문서 정보</button>
+        <button data-tab="reply" id="tbReply">회신 등록</button>
+        <button data-tab="files" id="tbFiles">첨부·원본</button>
+        <button data-tab="log" data-posco hidden>알림 로그</button>
+      </div>
+      <div class="detail-tab-content" id="tab-info"></div>
+      <div class="detail-tab-content" id="tab-reply" hidden></div>
+      <div class="detail-tab-content" id="tab-files" hidden></div>
+      <div class="detail-tab-content" id="tab-log" hidden></div>
+    </div>
+  </div>
+</dialog>
+
+<!-- ============ 등록/수정 폼 ============ -->
+<dialog id="formDialog" class="form-dialog">
+  <form id="docForm" method="dialog">
+    <div class="form-head"><h2 id="formTitle">신규 등록</h2><button type="button" class="icon-button" data-close>×</button></div>
+    <div class="form-body" id="formBody"></div>
+    <div class="form-foot">
+      <div><button type="button" class="btn" data-close>취소</button> <button class="btn primary" type="submit" id="formSubmit">등록</button></div>
+    </div>
+  </form>
+</dialog>
+
+
+
+<dialog id="usageDialog" class="form-dialog sm">
+  <div class="form-head"><h2>저장공간 사용량</h2><button type="button" class="icon-button" data-close>×</button></div>
+  <div class="form-body" id="usageBody"></div>
+</dialog>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/config.js?v=3.13"></script>
+<script src="js/app.js?v=3.13"></script>
 </body>
 </html>

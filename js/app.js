@@ -39,7 +39,7 @@ window.PMIS_VERSION = '3.0';
   const SOON_DAYS = 7;         // '임박' 표시 기준 (회신기한 7일 이내)
   const ACTION_COLOR = { 설계회신: 'teal', 감리회신: 'purple', 협력사배포: 'green', 발주처의견: 'orange', 보완요청: 'red', 원청의견: 'blue' };
   const ROLES = { user: '일반사용자', admin: '관리자', super: '최고관리자' };
-  const VIEW_LABEL = { groups: '그룹·권한 관리', all: '전체 현황', RFI: 'RFI 기술질의', FCR: 'FCR 설계변경', DWG: '도면배포현황', users: '사용자 관리', settings: '알림 설정', help: '사용법' };
+  const VIEW_LABEL = { groups: '그룹·권한 관리', all: '전체 현황', RFI: 'RFI 기술질의', FCR: 'FCR 설계변경', DWG: '도면배포현황', users: '사용자 관리', settings: '설정', help: '사용법' };
 
   const ICONS = {
     building: '<svg viewBox="0 0 36 36" fill="none"><path d="M3 31h30" stroke="white" stroke-width="2.2" stroke-linecap="round"/><path d="M6 30V13l11-5v22M18 30V4l12 5v21" fill="#fff"/><path d="M21 12h5M21 17h5M21 22h5M9 17h5M9 22h5" stroke="#2563eb" stroke-width="1.6"/></svg>',
@@ -49,6 +49,7 @@ window.PMIS_VERSION = '3.0';
     layers: 'M12 3 2 8l10 5 10-5-10-5zM2 13l10 5 10-5M2 17.5l10 5 10-5',
     users: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M16 3.5a4 4 0 0 1 0 7.5M18 15c2.5.5 4 2.5 4 6',
     bell: 'M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2zM10 21h4',
+    gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
     book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h7M8 11h7',
     lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
     search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3',
@@ -156,6 +157,9 @@ window.PMIS_VERSION = '3.0';
     if (/documents_number_type/i.test(m)) return '문서번호 접두어와 문서구분이 다릅니다.';
     if (/Database error saving new user|미등록/i.test(m)) return 'PMIS에 등록되지 않은 이메일입니다. 관리자에게 등록을 요청하세요.';
     if (/Invalid login/i.test(m)) return '이메일 또는 비밀번호가 올바르지 않습니다.';
+    if (/different from the old password/i.test(m)) return '지금과 다른 비밀번호를 입력하세요.';
+    if (/Password should be|weak password|at least/i.test(m)) return '비밀번호가 너무 단순합니다. 8자 이상, 영문·숫자를 섞어 주세요.';
+    if (/reauthenticat/i.test(m)) return '보안을 위해 다시 로그인한 뒤 비밀번호를 변경해 주세요.';
     return m;
   }
 
@@ -206,19 +210,6 @@ window.PMIS_VERSION = '3.0';
     e.preventDefault();
     const { error } = await db.auth.signInWithPassword({ email: $('#loginEmail').value.trim(), password: $('#loginPw').value });
     if (error) toast(friendlyError(error), true);
-  });
-  $('#signupBtn').addEventListener('click', async () => {
-    const email = $('#loginEmail').value.trim(); const password = $('#loginPw').value;
-    if (!email || password.length < 8) return toast('이메일과 8자 이상 비밀번호를 입력한 뒤 눌러 주세요.', true);
-    const { data, error } = await db.auth.signUp({ email, password, options: { emailRedirectTo: CFG.APP_URL } });
-    if (error) return toast(friendlyError(error), true);
-    toast(data.session ? '가입되었습니다.' : '확인 메일을 보냈습니다. 메일의 링크를 눌러 가입을 완료하세요.');
-  });
-  $('#resetBtn').addEventListener('click', async () => {
-    const email = $('#loginEmail').value.trim();
-    if (!email) return toast('이메일을 먼저 입력하세요.', true);
-    const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: CFG.APP_URL });
-    toast(error ? friendlyError(error) : '비밀번호 재설정 메일을 보냈습니다.', !!error);
   });
   $('#newPwForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -2113,8 +2104,9 @@ window.PMIS_VERSION = '3.0';
 
     parts.push(sec('처음 시작하기', `<ol>
       <li>관리자가 사용자를 추가하면 <b>초대 메일</b>이 갑니다. 메일의 링크를 눌러 비밀번호를 정하면 로그인할 수 있습니다.</li>
-      <li>비밀번호를 잊었으면 관리자에게 <b>[재설정 메일]</b>을 요청하세요.</li>
-      <li>새 문서·회신·배포 알림은 <b>noreply@srp-pmis.kr</b> 에서 메일로 옵니다. 받고 싶지 않으면 [알림 설정]에서 끌 수 있습니다.</li>
+      <li>비밀번호를 잊었으면 관리자에게 <b>재설정 메일</b>을 요청하세요. 메일의 링크로 새 비밀번호를 정할 수 있습니다.</li>
+      <li>새 문서·회신·배포 알림은 <b>noreply@srp-pmis.kr</b> 에서 메일로 옵니다. 받고 싶지 않으면 [설정]에서 끌 수 있습니다.</li>
+      <li>비밀번호는 [설정] → <b>비밀번호 변경</b>에서 바꿀 수 있습니다.</li>
       <li>왼쪽 메뉴는 내 권한에 따라 다르게 보입니다. 더 필요한 메뉴가 있으면 관리자에게 요청하세요.</li></ol>`, true));
 
     const viewDoc = `<ul>
@@ -2213,7 +2205,24 @@ window.PMIS_VERSION = '3.0';
     $('#profileBox').innerHTML = `<b>${esc(me.name)}</b> · ${esc(me.email)}<br>${esc(me.company_name)} · ${GROUPS[me.group_type]} · ${ROLES[me.role] || '일반사용자'}
       <br>메뉴: ${S.menus.map((m) => MENUS[m]).join(', ') || '없음'}`;
     $('#sEmail').checked = me.notify_email; $('#sPhone').value = me.phone_number || '';
+    $('#pwForm').reset(); $('#pwUser').value = me.email;
   }
+  // 비밀번호 변경: 현재 비밀번호를 한 번 더 확인한 뒤 변경
+  $('#pwForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const cur = $('#pwCur').value; const pw = $('#pwNew').value;
+    if (pw.length < 8) return toast('새 비밀번호는 8자 이상이어야 합니다.', true);
+    if (pw !== $('#pwNew2').value) return toast('새 비밀번호가 서로 다릅니다.', true);
+    if (pw === cur) return toast('지금과 다른 비밀번호를 입력하세요.', true);
+    const btn = $('#pwBtn'); btn.disabled = true;
+    try {
+      const chk = await db.auth.signInWithPassword({ email: S.me.email, password: cur });
+      if (chk.error) return toast('현재 비밀번호가 맞지 않습니다.', true);
+      const { error } = await db.auth.updateUser({ password: pw });
+      if (error) return toast(friendlyError(error), true);
+      $('#pwForm').reset(); toast('비밀번호를 변경했습니다. 다음 로그인부터 새 비밀번호를 쓰세요.');
+    } finally { btn.disabled = false; }
+  });
   $('#settingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const { error } = await db.rpc('update_my_notify', { p_email: $('#sEmail').checked, p_kakao: false, p_phone: $('#sPhone').value });
